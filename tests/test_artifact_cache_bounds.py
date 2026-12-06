@@ -2,8 +2,11 @@
 
 It used to keep every payload of every build forever, abort a build when the
 cache directory was unusable or the disk filled, and retry tampered or
-unverifiable entries on every later build. These tests pin the repaired
+malformed entries on every later build. These tests pin the repaired
 behaviour; the guards at the end pin what must not change.
+
+Skips use the reasons release_test_runner.WINDOWS_SKIPS permits for this file;
+any other skip fails the Windows release gate.
 """
 import errno
 import hashlib
@@ -24,9 +27,15 @@ HOUR = 3600
 DAY = 86400
 
 
-@pytest.fixture(autouse=True)
-def _fresh_reports(monkeypatch):
-    monkeypatch.setattr(artifact_cache, "_reported", set(), raising=False)
+POSIX_ONLY = "POSIX ownership and mode checks are not available"
+NO_SYMLINKS = "this platform does not permit symlink creation"
+
+
+def _symlink(link, target, *, directory=False):
+    try:
+        link.symlink_to(target, target_is_directory=directory)
+    except (OSError, NotImplementedError):
+        pytest.skip(NO_SYMLINKS)
 
 
 def _limits(monkeypatch, *, bytes_=1_000_000, days=30):
@@ -202,8 +211,6 @@ def test_dangling_and_corrupt_index_entries_are_removed(tmp_path, monkeypatch):
 
 
 def test_pruning_does_not_follow_symlinks_out_of_the_cache(tmp_path, monkeypatch):
-    if os.name == "nt":
-        pytest.skip("symlink creation needs privileges on Windows")
     _limits(monkeypatch, bytes_=1)
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -211,7 +218,7 @@ def test_pruning_does_not_follow_symlinks_out_of_the_cache(tmp_path, monkeypatch
     victim.write_bytes(b"keep me")
     _remember(tmp_path, "one")
     link = _cache(tmp_path) / ("d" * 64 + ".payload")
-    link.symlink_to(victim)
+    _symlink(link, victim)
 
     _prune(tmp_path)
 
@@ -219,15 +226,13 @@ def test_pruning_does_not_follow_symlinks_out_of_the_cache(tmp_path, monkeypatch
 
 
 def test_pruning_refuses_to_work_inside_a_symlinked_cache(tmp_path, monkeypatch):
-    if os.name == "nt":
-        pytest.skip("symlink creation needs privileges on Windows")
     _limits(monkeypatch, bytes_=1)
     target = tmp_path / "elsewhere"
     target.mkdir()
     victim = target / ("e" * 64 + ".payload")
     victim.write_bytes(b"x" * 100)
     os.utime(victim, (time.time() - 2 * HOUR,) * 2)
-    _cache(tmp_path).symlink_to(target)
+    _symlink(_cache(tmp_path), target, directory=True)
     log = []
 
     _prune(tmp_path, log=log)
@@ -250,27 +255,39 @@ def test_pruning_never_raises(tmp_path, monkeypatch):
 # --- a cache problem is never a build failure -----------------------------
 
 def test_an_unusable_cache_directory_means_no_cache_not_a_failed_build(tmp_path, monkeypatch):
-    if os.name == "nt":
-        pytest.skip("symlink creation needs privileges on Windows")
     _limits(monkeypatch)
     (tmp_path / "elsewhere").mkdir()
-    _cache(tmp_path).symlink_to(tmp_path / "elsewhere")
+    _symlink(_cache(tmp_path), tmp_path / "elsewhere", directory=True)
     log = []
+    build = Reporter(log=log.append)
     pkg, source = _package(tmp_path, "one")
 
-    artifact_cache.remember(pkg, source, tmp_path, Reporter(log=log.append))
-    artifact_cache.remember(pkg, source, tmp_path, Reporter(log=log.append))
+    artifact_cache.remember(pkg, source, tmp_path, build)
+    artifact_cache.remember(pkg, source, tmp_path, build)
     dest = tmp_path / "restored.deb"
-    artifact_cache.restore(pkg, dest, tmp_path, BuildOptions(), Reporter(log=log.append))
+    artifact_cache.restore(pkg, dest, tmp_path, BuildOptions(), build)
 
     assert not dest.exists()
     assert not list((tmp_path / "elsewhere").iterdir())
     assert sum("Payload cache not used" in line for line in log) == 1  # said once, not per package
 
 
+def test_each_build_reports_a_cache_problem_that_persists(tmp_path, monkeypatch):
+    """The GUI is long-running: a second build must not stay silent about it."""
+    _limits(monkeypatch)
+    _cache(tmp_path).write_text("not a directory")
+    pkg, source = _package(tmp_path, "one")
+    first, second = [], []
+
+    artifact_cache.remember(pkg, source, tmp_path, Reporter(log=first.append))
+    artifact_cache.remember(pkg, source, tmp_path, Reporter(log=second.append))
+
+    assert [sum("Payload cache not used" in line for line in log) for log in (first, second)] == [1, 1]
+
+
 def test_a_world_writable_cache_directory_means_no_cache_not_a_failed_build(tmp_path, monkeypatch):
     if os.name == "nt" or not hasattr(os, "geteuid"):
-        pytest.skip("POSIX permission checks are not available")
+        pytest.skip(POSIX_ONLY)
     _limits(monkeypatch)
     _cache(tmp_path).mkdir()
     _cache(tmp_path).chmod(0o777)
@@ -313,13 +330,83 @@ def test_the_cache_does_not_take_the_last_of_the_free_space(tmp_path, monkeypatc
     assert any("not enough free space" in line for line in log)
 
 
+class _Cancelled:
+    def is_set(self):
+        return True
+
+
 def test_cancellation_is_not_swallowed_by_cache_error_handling(tmp_path, monkeypatch):
     _limits(monkeypatch)
     pkg, source = _package(tmp_path, "one")
-    cancelled = core.Reporter(cancel_event=type("Event", (), {"is_set": lambda self: True})())
 
     with pytest.raises(core.Cancelled):
-        artifact_cache.remember(pkg, source, tmp_path, cancelled)
+        artifact_cache.remember(pkg, source, tmp_path, core.Reporter(cancel_event=_Cancelled()))
+
+
+def test_cancellation_during_verification_is_not_swallowed(tmp_path, monkeypatch):
+    _limits(monkeypatch)
+    pkg = _remember(tmp_path, "one")
+    monkeypatch.setattr(core, "verify_package_artifact",
+                        lambda *a, **k: (_ for _ in ()).throw(core.Cancelled("Operation cancelled")))
+
+    with pytest.raises(core.Cancelled):
+        artifact_cache.restore(pkg, tmp_path / "restored.deb", tmp_path, BuildOptions(),
+                               core.Reporter(cancel_event=_Cancelled()))
+
+
+def test_a_cancelled_build_is_still_pruned_quietly(tmp_path, monkeypatch):
+    """prune() runs in a finally block after Cancelled; it must still do its job."""
+    _limits(monkeypatch, bytes_=1)
+    kept = _remember(tmp_path, "kept")
+    old = _remember(tmp_path, "old")
+    _age(tmp_path, old, DAY)
+    log = []
+
+    artifact_cache.prune(tmp_path, [kept], core.Reporter(log=log.append, cancel_event=_Cancelled()))
+
+    assert _restorable(tmp_path, kept) and not _restorable(tmp_path, old)
+    assert not any("cleanup skipped" in line for line in log)
+
+
+def test_a_cancelled_build_with_an_unusable_cache_reports_the_cache_not_a_cancellation(tmp_path, monkeypatch):
+    _limits(monkeypatch)
+    _cache(tmp_path).write_text("not a directory")
+    log = []
+
+    artifact_cache.prune(tmp_path, [], core.Reporter(log=log.append, cancel_event=_Cancelled()))
+
+    assert any("Payload cache not used" in line for line in log)
+    assert not any("cleanup skipped" in line for line in log)
+
+
+def test_a_file_vanishing_mid_scan_does_not_abandon_cleanup(tmp_path, monkeypatch):
+    """Another build may remove a file between the directory scan and its stat."""
+    _limits(monkeypatch, bytes_=1500)
+    packages = [_remember(tmp_path, f"p{i}", 1000) for i in range(3)]
+    for age, pkg in zip((30, 20, 10), packages):
+        _age(tmp_path, pkg, age * 60)
+    ghost = _cache(tmp_path) / ".tmp-ghost"
+    ghost.write_bytes(b"x")
+    real_scandir = os.scandir
+
+    class _Scan:
+        def __init__(self, path):
+            self._items = list(real_scandir(path))
+
+        def __enter__(self):
+            ghost.unlink()  # gone after listing, before stat
+            return iter(self._items)
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(artifact_cache.os, "scandir", _Scan)
+    log = []
+
+    _prune(tmp_path, log=log)
+
+    assert not any("cleanup skipped" in line for line in log)
+    assert [_restorable(tmp_path, p) for p in packages] == [False, False, True]
 
 
 # --- entries that cannot be restored are not retried forever --------------
@@ -334,16 +421,33 @@ def test_a_tampered_payload_is_removed_when_found(tmp_path, monkeypatch):
     assert list(_cache(tmp_path).iterdir()) == []
 
 
-def test_an_entry_that_fails_verification_is_not_offered_again(tmp_path, monkeypatch):
+def test_a_verification_refusal_keeps_the_entry_for_a_later_build(tmp_path, monkeypatch):
+    """Refusal can come from this build's policy or an unreachable evidence
+    source, not the entry; deleting it would cost a retry the payload."""
     _limits(monkeypatch)
     pkg = _remember(tmp_path, "one")
     entry = _cache(tmp_path) / (artifact_cache._key(pkg) + ".json")
+    real_verify = core.verify_package_artifact
     monkeypatch.setattr(core, "verify_package_artifact",
-                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("signature rejected")))
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("evidence source unreachable")))
 
     assert not _restorable(tmp_path, pkg)
+    assert entry.exists()
 
-    assert not entry.exists()
+    monkeypatch.setattr(core, "verify_package_artifact", real_verify)
+    assert _restorable(tmp_path, pkg)
+
+
+def test_a_fresh_download_replaces_an_entry_that_kept_failing(tmp_path, monkeypatch):
+    _limits(monkeypatch)
+    pkg, source = _package(tmp_path, "one")
+    artifact_cache.remember(pkg, source, tmp_path, Reporter())
+    entry = _cache(tmp_path) / (artifact_cache._key(pkg) + ".json")
+    entry.write_text('{"sha256": "%s"}' % ("f" * 64))  # refers to a payload that is not there
+
+    artifact_cache.remember(pkg, source, tmp_path, Reporter())
+
+    assert _restorable(tmp_path, pkg)
 
 
 @pytest.mark.parametrize("text", ["[]", "{}", '{"sha256": 7}', "null", "\x00"])
@@ -374,6 +478,23 @@ def test_a_failed_restore_copy_leaves_no_partial_file(tmp_path, monkeypatch):
 
     assert not _restorable(tmp_path, pkg)
     assert not list(tmp_path.glob("probe-*"))
+
+
+def test_a_failing_log_sink_does_not_discard_a_restored_payload(tmp_path, monkeypatch):
+    """Reporting failures propagate, as elsewhere, but the copy is complete and stays."""
+    _limits(monkeypatch)
+    pkg, source = _package(tmp_path, "one")
+    artifact_cache.remember(pkg, source, tmp_path, Reporter())
+    dest = tmp_path / "restored.deb"
+
+    def sink(line):
+        if line.startswith("Restored verified payload cache"):
+            raise RuntimeError("log sink failed")
+
+    with pytest.raises(RuntimeError, match="log sink failed"):
+        artifact_cache.restore(pkg, dest, tmp_path, BuildOptions(), Reporter(log=sink))
+
+    assert dest.read_bytes() == source.read_bytes()
 
 
 # --- the cache can be turned off -----------------------------------------
@@ -432,6 +553,18 @@ def test_repeated_refreshes_do_not_grow_the_cache_without_bound(tmp_path, monkey
     assert max(sizes) <= 250_000 + 200  # two payloads fit; index entries are tiny
     assert sizes[-1] == sizes[-2]
     assert len(list(cache.glob("*.payload"))) == 2
+
+
+def test_a_build_with_an_unusable_cache_still_succeeds(tmp_path, monkeypatch):
+    _limits(monkeypatch)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / ".feathered-cache").write_text("someone else's file")
+
+    cache = _build(tmp_path, 1, 1000)
+
+    assert cache.read_text() == "someone else's file"
+    assert (out / "bundle").is_dir()
 
 
 def test_a_cancelled_or_failed_build_still_leaves_its_downloads_to_resume_from(tmp_path, monkeypatch):

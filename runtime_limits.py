@@ -61,8 +61,9 @@ MAX_RETAINED_METADATA_CHARS = positive_env_int(
 )
 
 # The payload cache is an optimisation beside the output folder, so it is bounded
-# rather than left to grow with every refresh. Entries the current build used are
-# never pruned; the limits apply to everything older. 0 bytes disables the cache.
+# rather than left to grow with every refresh. After each build it is trimmed to
+# this many bytes, least recently used first. Entries that build used are never
+# evicted, even when they alone exceed the limit. 0 bytes disables the cache.
 PAYLOAD_CACHE_MAX_BYTES = nonnegative_env_int(
     "FEATHERED_PAYLOAD_CACHE_BYTES", 2 * 1024 * 1024 * 1024
 )

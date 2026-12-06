@@ -67,6 +67,10 @@ WINDOWS_SKIPS: dict[str, set[str]] = {
         "POSIX ownership and mode checks are not available",
         "POSIX ownership checks are not available",
     },
+    "tests/test_artifact_cache_bounds.py": {
+        "POSIX ownership and mode checks are not available",
+        "this platform does not permit symlink creation",
+    },
 }
 
 

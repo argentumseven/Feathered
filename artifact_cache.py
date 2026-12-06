@@ -11,8 +11,11 @@ only place they survive. It is an optimisation and is treated as one:
 * It is best effort. An unusable cache directory, a full disk, or a bad entry
   degrades to downloading again; it never fails a build or takes the last of
   the free space from the output being written.
-* Entries that cannot be restored (tampered, dangling, failing verification)
-  are removed instead of being retried on every build.
+* Entries that can never restore (tampered, malformed, or pointing at a
+  payload that is gone) are removed instead of being retried on every build.
+  An entry that merely fails this build's verification is kept: that outcome
+  depends on the build's policy and evidence sources, not only on the entry,
+  and a successful download replaces the entry anyway.
 """
 from __future__ import annotations
 from artifact_digests import payload_sha256
@@ -25,6 +28,7 @@ import shutil
 import stat
 import tempfile
 import time
+import weakref
 
 import runtime_limits
 
@@ -39,8 +43,10 @@ _GRACE_SECONDS = 3600
 # Never let the cache take the last of the free space from the bundle being built.
 _MIN_FREE_BYTES = 512 * 1024 * 1024
 
-# One log line per problem per process, not one per package.
-_reported: set[tuple[str, str]] = set()
+# One log line per problem per build, not one per package. Each build has its
+# own reporter, so keying on it means a later build in the same long-running GUI
+# session reports a problem that still exists instead of staying silent.
+_reported: weakref.WeakKeyDictionary[object, set[tuple[str, str]]] = weakref.WeakKeyDictionary()
 
 
 def _key(pkg):
@@ -86,16 +92,21 @@ def _open(parent, reporter):
     try:
         return _root(parent)
     except (OSError, RuntimeError) as exc:
-        reporter.check_cancel()  # a cancellation is a RuntimeError too
+        # _root never raises Cancelled, and prune() runs after a cancelled build,
+        # so cancellation is left to the callers rather than checked here.
         _unavailable(reporter, parent, exc)
         return None
 
 
 def _unavailable(reporter, parent, exc) -> None:
     mark = (str(parent), str(exc))
-    if mark in _reported:
+    try:
+        seen = _reported.setdefault(reporter, set())
+    except TypeError:  # not weak-referenceable: report every time rather than never
+        seen = set()
+    if mark in seen:
         return
-    _reported.add(mark)
+    seen.add(mark)
     reporter.log(f"Payload cache not used ({exc}); packages are downloaded as needed.")
 
 
@@ -145,24 +156,24 @@ def restore(pkg, destination, parent, options, reporter):
         if core.sha256_file(source) != digest:
             _discard(entry, source)  # the bytes changed since they were verified
             return
+        # A refusal here is not grounds for removing the entry: it can come from
+        # this build's policy or an unreachable evidence source, and a retry
+        # should still find the payload. A successful download replaces it.
+        core.verify_package_artifact(pkg, source, options, reporter)
         try:
-            core.verify_package_artifact(pkg, source, options, reporter)
-        except core.VerifierIntegrityError:
+            shutil.copyfile(source, destination)
+        except OSError:
+            _discard(destination)  # a partly copied file must not pass for a payload
             raise
-        except RuntimeError:
-            reporter.check_cancel()
-            _discard(entry)  # would be refused again on every build
-            return
-        shutil.copyfile(source, destination)
-        _touch(entry, source)
-        reporter.log(f"Restored verified payload cache: {pkg.nevra}")
     except core.VerifierIntegrityError:
         raise
     except (OSError, ValueError, KeyError, RuntimeError):
-        # A partly copied file must not be mistaken for a payload.
-        _discard(destination)
         reporter.check_cancel()
         return
+    _touch(entry, source)
+    # Outside the handler, like the other reporting callbacks: a failing log sink
+    # is the caller's error to see, and must not discard the restored payload.
+    reporter.log(f"Restored verified payload cache: {pkg.nevra}")
 
 
 def _has_headroom(root, size) -> bool:
@@ -254,9 +265,12 @@ def _prune(parent, packages, reporter, now) -> None:
     for item in found:
         # Only regular files we recognise are touched. Symlinks and directories
         # are left alone, and nothing is followed out of the cache.
-        if item.is_symlink() or not item.is_file(follow_symlinks=False):
-            continue
-        info = item.stat(follow_symlinks=False)
+        try:
+            if item.is_symlink() or not item.is_file(follow_symlinks=False):
+                continue
+            info = item.stat(follow_symlinks=False)
+        except OSError:
+            continue  # removed by a concurrent build since the scan; nothing to do
         stem, dot, suffix = item.name.rpartition(".")
         if dot and suffix == "json" and _ENTRY_RE.fullmatch(stem):
             try:
