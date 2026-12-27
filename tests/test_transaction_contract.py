@@ -230,6 +230,60 @@ def test_module_yaml_alias_bombs_are_rejected():
         documents(b'a: &a [1,2]\nb: *a\n')
 
 
+def test_module_names_are_kept_exactly_as_published():
+    """Unquoted 1.20 must not become 1.2, which names a different stream."""
+    import yaml
+    from module_policy import documents
+    published = b"""document: modulemd-defaults
+version: 1
+data:
+  module: nginx
+  profiles:
+    1.20: [common]
+    8: [common]
+    el8: [common]
+---
+document: modulemd
+version: 2
+data:
+  name: perl-App
+  stream: 1.10
+  version: 820190618154454
+  context: 01234567
+  static_context: true
+  dependencies:
+  - requires: {perl: [5.30], platform: [el8]}
+"""
+    defaults, module = documents(published)
+    assert list(defaults['data']['profiles']) == ['1.20', '8', 'el8']
+    data = module['data']
+    assert (data['stream'], data['context']) == ('1.10', '01234567')
+    assert data['dependencies'][0]['requires']['perl'] == ['5.30']
+    assert (data['version'], data['static_context'], module['version']) == (820190618154454, True, 2)
+    assert documents(yaml.safe_dump_all([defaults, module]).encode()) == [defaults, module]
+
+
+def test_module_metadata_from_two_repositories_with_mixed_profile_names(tmp_path):
+    """Enterprise Linux 8 names profiles both 1.20 and rhel8, which broke the merge."""
+    from module_policy import documents
+    published = (b'document: modulemd-defaults\nversion: 1\ndata:\n  module: %s\n'
+                 b'  profiles:\n    1.20: [common]\n    2: [common]\n    rhel8: [common]\n')
+    packages = []
+    for name in (b'nginx', b'php'):
+        repo = core.RepoSpec(name.decode(), f'https://{name.decode()}.invalid')
+        repo.supplemental_metadata = {'modules': published % name}
+        repo.module_documents = documents(published % name)
+        packages.append(rpm_pkg(name.decode(), '1', repo=repo))
+    core.emit_rpm_repository(tmp_path, packages, core.Reporter())
+    refs = core.get_repo_data(core.RepoSpec('local', tmp_path.as_uri()), core.Reporter())
+    from urllib.request import url2pathname
+    from urllib.parse import urlparse
+    written = Path(url2pathname(urlparse(refs['modules'].url).path)).read_bytes()
+    rows = documents(core.decompress_metadata(written, refs['modules'].url))
+    assert [row['data']['module'] for row in rows] == ['nginx', 'php']
+    assert all(list(row['data']['profiles']) == ['1.20', '2', 'rhel8'] for row in rows)
+
+
 def test_live_matrix_runs_materialization_optionality_and_closure():
     from workloads import WorkloadProfile, WorkloadComponent
     from verify_workload_matrix import check_workload

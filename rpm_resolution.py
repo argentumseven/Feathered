@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Dict, Iterable, List, Optional, Sequence, Set,
 import rpm_capabilities
 from core_models import BuildOptions, Package, ProviderMatch, Requirement, ResolutionResult, TargetInventory
 from execution_reporter import Reporter
+from rpm_file_lists import index_unlisted_files
 
 if TYPE_CHECKING:
     from root_requests import RootInput
@@ -307,6 +308,34 @@ def build_provider_index(packages: Sequence[Package], reporter: Optional[Reporte
         if reporter and i % 12000 == 0:
             reporter.log(f"Indexed {i:,}/{len(packages):,} package records")
     return out
+
+
+class ReusableProviderIndex:
+    """Build a provider index once for every pass over the same packages.
+
+    Resolving takes several passes, and Enterprise Linux 8 needs eleven million
+    entries indexed for each. Only the most recent exact universe is kept;
+    changing source packages or their order forces a new index.
+    """
+
+    def __init__(self, build=None) -> None:
+        self._build = build or build_provider_index
+        self._identity: Optional[Tuple[int, ...]] = None
+        self._index: Dict[str, List[ProviderMatch]] = {}
+
+    def __call__(self, packages: Sequence[Package],
+                 reporter: Optional[Reporter] = None) -> Dict[str, List[ProviderMatch]]:
+        identity = tuple(id(package) for package in packages)
+        if identity != self._identity:
+            self._index = self._build(packages, reporter)
+            self._identity = identity
+        return self._index
+
+    def release(self) -> None:
+        """Free the index piece by piece; freeing it at once would freeze the window."""
+        self._identity = None
+        while self._index:
+            self._index.popitem()
 
 
 def _find_root(name: str, version: Optional[str], index: Dict[str, List[ProviderMatch]],
@@ -1153,6 +1182,8 @@ def _resolve_pass(root_requests: Sequence[Tuple], packages: Sequence[Package],
                 installed_satisfied.add(format_requirement(req))
                 continue
             all_candidates = _provider_candidates(index, req)
+            if not all_candidates and req.name.startswith("/") and index_unlisted_files(packages, index, reporter):
+                all_candidates = _provider_candidates(index, req)
             candidates = [m for m in all_candidates if evr_satisfies(m.provide, req, m.package)]
             provider = pick(candidates, canonical_capability_name(req.name))
             if provider is None:

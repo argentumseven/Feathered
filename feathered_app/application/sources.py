@@ -76,6 +76,7 @@ from feathered_app.context import (
 )
 from feathered_app.repository_selection import MirrorSelectionService, WorkloadRepositoryService
 from feathered_app.repository_status import RepositoryStatusService
+from profiles import codeready_channel
 from feathered_app.target_transition import TargetTransitionService, WorkloadControls
 from feathered_app.package_name_validation import PackageNameValidationService
 from feathered_app.source_selection_state import SourceSelectionMixin, selection_value
@@ -1050,12 +1051,13 @@ class SourcesMixin(SourceSelectionMixin, BuildIntentMixin, BuildBackendMixin, Bu
         else:
             base = f"https://download.rockylinux.org/pub/rocky/{release}"
             label = "Rocky Linux"
+        codeready = codeready_channel(release)
         return [
             RepoSpec(f"{label} {release} BaseOS (RHEL-compatible fallback)", f"{base}/BaseOS/{arch}/os/", "dependency", 70, True,
                      "Runtime-compatible fallback; not Red Hat content.", release),
             RepoSpec(f"{label} {release} AppStream (RHEL-compatible fallback)", f"{base}/AppStream/{arch}/os/", "dependency", 75, True,
                      "Runtime-compatible fallback; not Red Hat content.", release),
-            RepoSpec(f"{label} {release} CRB (fallback)", f"{base}/CRB/{arch}/os/", "dependency", 85, True,
+            RepoSpec(f"{label} {release} {codeready} (fallback)", f"{base}/{codeready}/{arch}/os/", "dependency", 85, True,
                      "CodeReady Builder equivalent; useful for dependencies outside BaseOS/AppStream.", release, optional=True),
             RepoSpec(f"{label} {release} Extras (fallback)", f"{base}/extras/{arch}/os/", "dependency", 90, True,
                      "Distribution extras repository. Does not replace BaseOS/AppStream.", release, optional=True),

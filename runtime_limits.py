@@ -42,16 +42,25 @@ MAX_METADATA_RELATIONSHIP_RECORDS = positive_env_int(
     "FEATHERED_MAX_METADATA_RELATIONSHIP_RECORDS", 4_000_000
 )
 # RPM primary.xml carries many more explicit provides/requires records than
-# comparable APT indexes.  The live AlmaLinux 10.2 BaseOS index contains
-# 4,232,225 such entries for x86_64/noarch, so the former 4m cross-format
-# default rejected an otherwise bounded repository before resolution.
-# Keep APT's existing ceiling and give RPM a separate finite 5m default.
+# comparable APT indexes, because every kernel build repeats the kernel's symbol
+# list. In December 2026 AlmaLinux 8 BaseOS listed 6.5m entries and was growing
+# by 4m a year, but only 87,405 of them were distinct. The RPM parser keeps one
+# object per distinct entry, so MAX_METADATA_RELATIONSHIP_RECORDS bounds those
+# and this larger ceiling bounds the repeated references to them.
 # An operator's explicit legacy cross-format override must continue to
-# constrain RPM unless they also choose the new RPM-specific override.
+# constrain RPM unless they also choose the RPM-specific override.
 MAX_RPM_METADATA_RELATIONSHIP_RECORDS = positive_env_int(
     "FEATHERED_MAX_RPM_METADATA_RELATIONSHIP_RECORDS",
     MAX_METADATA_RELATIONSHIP_RECORDS
-    if "FEATHERED_MAX_METADATA_RELATIONSHIP_RECORDS" in os.environ else 5_000_000,
+    if "FEATHERED_MAX_METADATA_RELATIONSHIP_RECORDS" in os.environ else 24_000_000,
+)
+# The same repetition makes RPM primary.xml large once unpacked (562 MB for
+# AlmaLinux 8 BaseOS). It is unpacked to a temporary file and parsed as a stream,
+# so this bounds disk space rather than memory.
+MAX_RPM_METADATA_EXPANDED_BYTES = positive_env_int(
+    "FEATHERED_MAX_RPM_METADATA_EXPANDED_BYTES",
+    MAX_METADATA_EXPANDED_BYTES
+    if "FEATHERED_MAX_METADATA_EXPANDED_BYTES" in os.environ else 2 * 1024 * 1024 * 1024,
 )
 MAX_METADATA_FILE_ENTRIES = positive_env_int(
     "FEATHERED_MAX_METADATA_FILE_ENTRIES", 4_000_000
@@ -77,6 +86,7 @@ __all__ = [
     "MAX_METADATA_FILE_ENTRIES",
     "MAX_METADATA_PACKAGE_RECORDS",
     "MAX_METADATA_RELATIONSHIP_RECORDS",
+    "MAX_RPM_METADATA_EXPANDED_BYTES",
     "MAX_RPM_METADATA_RELATIONSHIP_RECORDS",
     "MAX_PACKAGE_DOWNLOAD_BYTES",
     "MAX_RETAINED_METADATA_CHARS",

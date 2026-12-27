@@ -7,6 +7,7 @@ historical import names and the small number of runtime injection seams relied
 on by package-family backends, integrations, and regression tests.
 """
 
+import functools
 import hashlib
 import hmac
 import os
@@ -93,6 +94,7 @@ from repository_paths import (
 from runtime_limits import (
     MAX_METADATA_DOWNLOAD_BYTES,
     MAX_METADATA_EXPANDED_BYTES,
+    MAX_RPM_METADATA_EXPANDED_BYTES,
     MAX_PACKAGE_DOWNLOAD_BYTES,
     positive_env_int as _positive_env_int,
 )
@@ -347,7 +349,8 @@ def _repository_loader_services() -> _repository_loader.RepositoryLoaderServices
         hash_bytes=_hash_bytes,
         hash_stream=_hash_stream,
         decompress_metadata=decompress_metadata,
-        decompress_metadata_stream=decompress_metadata_stream,
+        decompress_metadata_stream=functools.partial(
+            decompress_metadata_stream, max_bytes=MAX_RPM_METADATA_EXPANDED_BYTES),
         parse_primary=parse_primary,
         package_has_selected_digest=package_has_selected_digest,
         artifact_verification=_artifact_verification,
@@ -609,17 +612,18 @@ def _resolve_pass(
     )
 
 
-def _resolve_once(root_requests, packages, preferred_arch, options, reporter):
+def _resolve_once(root_requests, packages, preferred_arch, options, reporter, index_builder=None):
     return _rpm_resolution._resolve_once(
         root_requests,
         packages,
         preferred_arch,
         options,
         reporter,
-        build_provider_index_fn=build_provider_index,
+        build_provider_index_fn=index_builder or build_provider_index,
     )
 
 
+@collector_paused()
 def resolve(
     root_requests: Sequence[RootInput],
     packages: Sequence[Package],
@@ -629,15 +633,19 @@ def resolve(
 ) -> ResolutionResult:
     from transaction_model import resolve_transaction
 
-    return resolve_transaction(
-        _resolve_once,
-        root_requests,
-        packages,
-        preferred_arch,
-        options,
-        reporter,
-        "rpm",
-    )
+    index = _rpm_resolution.ReusableProviderIndex(build_provider_index)
+    try:
+        return resolve_transaction(
+            functools.partial(_resolve_once, index_builder=index),
+            root_requests,
+            packages,
+            preferred_arch,
+            options,
+            reporter,
+            "rpm",
+        )
+    finally:
+        index.release()
 
 
 # ---------------------------------------------------------------------------

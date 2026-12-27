@@ -11,7 +11,7 @@ import gzip
 import io
 import lzma
 import tempfile
-from typing import Dict, IO, List, Optional, Set, Union
+from typing import Dict, IO, List, Optional, Set, Tuple, Union
 import urllib.parse
 import xml.etree.ElementTree as ET
 
@@ -21,6 +21,7 @@ from repository_config import RepoSpec
 from runtime_limits import (
     MAX_METADATA_FILE_ENTRIES,
     MAX_METADATA_PACKAGE_RECORDS,
+    MAX_METADATA_RELATIONSHIP_RECORDS,
     MAX_RPM_METADATA_RELATIONSHIP_RECORDS,
 )
 
@@ -180,17 +181,29 @@ def _entry(el: ET.Element, kind: str) -> Requirement:
         kind=kind,
     )
 
-def _entries(fmt: Optional[ET.Element], tag: str, kind: str) -> List[Requirement]:
+def _entries(fmt: Optional[ET.Element], tag: str, kind: str,
+             shared: Dict[Tuple[str, Tuple[Tuple[str, str], ...]], Requirement]) -> List[Requirement]:
+    """Parse one relationship list, reusing one immutable object per distinct entry."""
     if fmt is None:
         return []
     parent = fmt.find(f"rpm:{tag}", RPM_NS)
-    return [_entry(x, kind) for x in parent.findall("rpm:entry", RPM_NS)] if parent is not None else []
+    if parent is None:
+        return []
+    entries: List[Requirement] = []
+    for element in parent.findall("rpm:entry", RPM_NS):
+        key = (kind, tuple(element.attrib.items()))
+        entry = shared.get(key)
+        if entry is None:
+            entry = shared[key] = _entry(element, kind)
+        entries.append(entry)
+    return entries
 
 def parse_primary(xml: Union[bytes, IO[bytes]], repo: RepoSpec, arches: Set[str], reporter: Reporter, *, normalized_hash_algorithm_fn, select_digest_from_map_fn, repo_trust_fn) -> List[Package]:
     packages: List[Package] = []
     count = 0
     relationship_count = 0
     file_count = 0
+    shared: Dict[Tuple[str, Tuple[Tuple[str, str], ...]], Requirement] = {}
     source = io.BytesIO(xml) if isinstance(xml, bytes) else xml
     source.seek(0)
     for _, el in ET.iterparse(source, events=("end",)):
@@ -220,11 +233,11 @@ def parse_primary(xml: Union[bytes, IO[bytes]], repo: RepoSpec, arches: Set[str]
         version = version_el.attrib.get("ver", "")
         release = version_el.attrib.get("rel", "")
         fmt = el.find("common:format", RPM_NS)
-        provides = _entries(fmt, "provides", "provides")
-        requires = _entries(fmt, "requires", "requires")
-        recommends = _entries(fmt, "recommends", "recommends")
-        conflicts = _entries(fmt, "conflicts", "conflicts")
-        obsoletes = _entries(fmt, "obsoletes", "obsoletes")
+        provides = _entries(fmt, "provides", "provides", shared)
+        requires = _entries(fmt, "requires", "requires", shared)
+        recommends = _entries(fmt, "recommends", "recommends", shared)
+        conflicts = _entries(fmt, "conflicts", "conflicts", shared)
+        obsoletes = _entries(fmt, "obsoletes", "obsoletes", shared)
         files = [(x.text or "").strip() for x in fmt.findall("common:file", RPM_NS) if x.text] if fmt is not None else []
         relationship_count += sum(
             len(items) for items in (provides, requires, recommends, conflicts, obsoletes)
@@ -233,7 +246,15 @@ def parse_primary(xml: Union[bytes, IO[bytes]], repo: RepoSpec, arches: Set[str]
         if relationship_count > MAX_RPM_METADATA_RELATIONSHIP_RECORDS:
             raise RuntimeError(
                 f"{repo.name}: primary metadata contains more than Feathered's "
-                f"{MAX_RPM_METADATA_RELATIONSHIP_RECORDS:,} relationship-entry safety limit")
+                f"{MAX_RPM_METADATA_RELATIONSHIP_RECORDS:,} relationship-entry safety limit. If you "
+                "trust this repository, raise it with the environment variable "
+                "FEATHERED_MAX_RPM_METADATA_RELATIONSHIP_RECORDS.")
+        if len(shared) > MAX_METADATA_RELATIONSHIP_RECORDS:
+            raise RuntimeError(
+                f"{repo.name}: primary metadata contains more than Feathered's "
+                f"{MAX_METADATA_RELATIONSHIP_RECORDS:,} distinct relationship-entry safety limit. If "
+                "you trust this repository, raise it with the environment variable "
+                "FEATHERED_MAX_METADATA_RELATIONSHIP_RECORDS.")
         if file_count > MAX_METADATA_FILE_ENTRIES:
             raise RuntimeError(
                 f"{repo.name}: primary metadata contains more than Feathered's "

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import io
 import hashlib
 import os
@@ -250,7 +251,8 @@ def test_rpm_primary_parser_still_enforces_aggregate_relationship_cap(monkeypatc
     """An RPM-specific increase must not turn the safety ceiling into a skip."""
     from runtime_limits import MAX_METADATA_RELATIONSHIP_RECORDS, MAX_RPM_METADATA_RELATIONSHIP_RECORDS
 
-    assert MAX_RPM_METADATA_RELATIONSHIP_RECORDS >= 4_232_225
+    # AlmaLinux 8 BaseOS, December 2026, growing by about four million a year.
+    assert MAX_RPM_METADATA_RELATIONSHIP_RECORDS >= 2 * 6_550_386
     assert MAX_METADATA_RELATIONSHIP_RECORDS <= 4_000_000
     repo = RepoSpec("rpm", "https://example.invalid/rpm/")
     xml = b'''<metadata xmlns="http://linux.duke.edu/metadata/common" xmlns:rpm="http://linux.duke.edu/metadata/rpm">
@@ -269,13 +271,82 @@ def test_rpm_primary_parser_still_enforces_aggregate_relationship_cap(monkeypatc
         )
 
 
+def _primary_with_provides(*packages: tuple[str, ...]) -> io.BytesIO:
+    rows = "".join(
+        f'''<package type="rpm"><name>p{number}</name><arch>x86_64</arch><version epoch="0" ver="1" rel="1"/>
+        <checksum type="sha256">{number:064x}</checksum><location href="p{number}.rpm"/><format><rpm:provides>
+        {"".join(f'<rpm:entry name="{name}" flags="EQ" ver="1"/>' for name in names)}
+        </rpm:provides></format></package>''' for number, names in enumerate(packages))
+    return io.BytesIO(('''<metadata xmlns="http://linux.duke.edu/metadata/common"
+        xmlns:rpm="http://linux.duke.edu/metadata/rpm">''' + rows + "</metadata>").encode())
+
+
+def _parse_provides(*packages: tuple[str, ...]):
+    return rpm_metadata.parse_primary(
+        _primary_with_provides(*packages), RepoSpec("rpm", "https://example.invalid/rpm/"),
+        {"x86_64"}, Reporter(),
+        normalized_hash_algorithm_fn=lambda value: value,
+        select_digest_from_map_fn=lambda values, _preference: ("sha256", values["sha256"]),
+        repo_trust_fn=lambda _repo: RepoTrust(repo="rpm"),
+    )
+
+
+def test_repeated_rpm_relationships_share_one_object() -> None:
+    """Every kernel build repeats the symbol list; separate copies took 1.6 GB for EL8."""
+    first, second = _parse_provides(("p0", "kernel(a)", "kernel(b)"), ("p1", "kernel(a)", "kernel(c)"))
+    assert [entry.name for entry in first.provides] == ["p0", "kernel(a)", "kernel(b)"]
+    assert [entry.name for entry in second.provides] == ["p1", "kernel(a)", "kernel(c)"]
+    assert first.provides[1] is second.provides[1]
+
+
+def test_distinct_rpm_relationships_have_their_own_ceiling(monkeypatch) -> None:
+    monkeypatch.setattr(rpm_metadata, "MAX_METADATA_RELATIONSHIP_RECORDS", 3)
+    assert len(_parse_provides(("p0", "a", "b"), ("p0", "a", "b"), ("p0", "a", "b"))) == 3
+    with pytest.raises(RuntimeError, match="3 distinct relationship-entry safety limit.*FEATHERED_MAX"):
+        _parse_provides(("p0", "a", "b"), ("p1", "a", "b"))
+
+
+def test_rpm_package_lists_may_unpack_larger_than_other_metadata(monkeypatch) -> None:
+    path = Path(__file__).resolve().parents[1] / 'runtime_limits.py'
+    for name in ('FEATHERED_MAX_METADATA_EXPANDED_BYTES', 'FEATHERED_MAX_RPM_METADATA_EXPANDED_BYTES'):
+        monkeypatch.delenv(name, raising=False)
+    defaults = runpy.run_path(str(path))
+    assert defaults['MAX_METADATA_EXPANDED_BYTES'] == 768 * 1024 ** 2
+    assert defaults['MAX_RPM_METADATA_EXPANDED_BYTES'] == 2 * 1024 ** 3
+    monkeypatch.setenv('FEATHERED_MAX_METADATA_EXPANDED_BYTES', '1000')
+    assert runpy.run_path(str(path))['MAX_RPM_METADATA_EXPANDED_BYTES'] == 1000
+
+    # The RPM loader uses the RPM ceiling, and still enforces it.
+    import core
+    monkeypatch.setattr(core, 'MAX_RPM_METADATA_EXPANDED_BYTES', 10)
+    unpack = core._repository_loader_services().decompress_metadata_stream
+    with unpack(gzip.compress(b'x' * 10), 'primary.xml.gz') as stream:
+        assert stream.read() == b'x' * 10
+    with pytest.raises(RuntimeError, match='10-byte metadata limit'):
+        unpack(gzip.compress(b'x' * 11), 'primary.xml.gz')
+
+
+@pytest.mark.parametrize('release, channel', [('8.10', 'PowerTools'), ('9.8', 'CRB'), ('10.2', 'CRB')])
+def test_codeready_builder_uses_the_name_each_release_publishes(release: str, channel: str) -> None:
+    from types import SimpleNamespace
+    from feathered_app.application.sources import SourcesMixin
+    from profiles import PROFILES
+    for key in ('rocky', 'alma'):
+        rows = [row for row in PROFILES[key].repos_factory(release, 'x86_64') if f'/{channel}/' in row.url]
+        assert len(rows) == 1 and rows[0].enabled and rows[0].name.endswith(channel)
+        shell = SimpleNamespace(release_var=SimpleNamespace(get=lambda: release),
+                                arch_var=SimpleNamespace(get=lambda: 'x86_64'))
+        fallback = SourcesMixin._compatible_repos(shell, key)
+        assert sum(f'/{release}/{channel}/' in row.url for row in fallback) == 1
+
+
 def test_rpm_relationship_budget_preserves_explicit_legacy_override(monkeypatch) -> None:
     path = Path(__file__).resolve().parents[1] / 'runtime_limits.py'
     monkeypatch.delenv('FEATHERED_MAX_METADATA_RELATIONSHIP_RECORDS', raising=False)
     monkeypatch.delenv('FEATHERED_MAX_RPM_METADATA_RELATIONSHIP_RECORDS', raising=False)
     defaults = runpy.run_path(str(path))
     assert defaults['MAX_METADATA_RELATIONSHIP_RECORDS'] == 4_000_000
-    assert defaults['MAX_RPM_METADATA_RELATIONSHIP_RECORDS'] == 5_000_000
+    assert defaults['MAX_RPM_METADATA_RELATIONSHIP_RECORDS'] == 24_000_000
 
     monkeypatch.setenv('FEATHERED_MAX_METADATA_RELATIONSHIP_RECORDS', '1000')
     legacy = runpy.run_path(str(path))

@@ -6,15 +6,16 @@ yet it rescans everything each time their number grows by a quarter, holding up
 every thread for up to a second. In the desktop app that freezes the window; in
 the command line it only makes loading and resolving slower.
 
-So collection is off while a repository is read, and the finished list is then
-moved out of the collector's sight. Switching it off is not enough: the first
-collection afterwards would rescan the list and freeze the window just the same.
+So collection is off while a repository is read or RPM dependencies are resolved,
+which indexes every entry again. What remains is then moved out of the collector's
+sight. Switching it off is not enough: the first collection afterwards would rescan
+the list and freeze the window just the same.
 
 Hidden objects are still freed by reference counting, which is how a replaced
 package list is released. Only a reference cycle that exists at that moment and
-dies later stays allocated. Garbage is therefore collected before each load, so
-that nothing already dead is kept, and a failed load hides nothing, because its
-traceback can refer to a partial list.
+dies later stays allocated. Garbage is therefore collected first, so that nothing
+already dead is kept, and a failed load hides nothing, because its traceback can
+refer to a partial list.
 """
 from __future__ import annotations
 

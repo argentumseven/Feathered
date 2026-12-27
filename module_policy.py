@@ -3,24 +3,54 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import re
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
 def documents(data):
+    """Parse modulemd, keeping names such as the unquoted stream 1.20 as written.
+
+    Default YAML rules read 1.20 as the number 1.2, which names another stream.
+    """
     import yaml
-    class NoAliases(yaml.SafeLoader):
+    text = 'tag:yaml.org,2002:str'
+    altering = {'tag:yaml.org,2002:' + name for name in ('float', 'int', 'timestamp')}
+    class ModuleLoader(yaml.SafeLoader):
+        yaml_implicit_resolvers = {
+            first: [(tag, pattern) for tag, pattern in rows if tag not in altering]
+            for first, rows in yaml.SafeLoader.yaml_implicit_resolvers.items()}
+
         def compose_node(self, parent, index):
             if self.check_event(yaml.AliasEvent):
                 raise RuntimeError('YAML aliases are not accepted in module metadata')
-            return super().compose_node(parent, index)
+            node = super().compose_node(parent, index)
+            # The composer passes no index for a mapping key; keys are always names.
+            if index is None and isinstance(parent, yaml.MappingNode) and isinstance(node, yaml.ScalarNode):
+                node.tag = text
+            return node
+    # Only whole numbers that print back unchanged, such as version and buildorder.
+    ModuleLoader.add_implicit_resolver(
+        'tag:yaml.org,2002:int', re.compile(r'^(?:0|[1-9][0-9]*)$'), list('0123456789'))
     try:
-        rows = list(yaml.load_all(data, Loader=NoAliases))
+        rows = list(yaml.load_all(data, Loader=ModuleLoader))
     except (yaml.YAMLError, RecursionError) as exc:
         raise RuntimeError(f'Invalid or excessively nested module metadata: {exc}') from exc
     if any(row is not None and not isinstance(row, dict) for row in rows):
         raise RuntimeError('Invalid modulemd document')
     return [r for r in rows if r]
+
+
+def fetch_verified_metadata(repo, kind, ref, reporter, retries=3):
+    """Download one repomd.xml entry and check it against its published checksum."""
+    import core
+    compressed = core.fetch_bytes(ref.url, reporter, retries=retries, repo=repo)
+    if ref.checksum:
+        if core._hash_bytes(compressed, ref.checksum_type).lower() != ref.checksum.lower():
+            raise RuntimeError(f'{repo.name}: {kind} metadata checksum mismatch')
+    elif not repo.allow_unverified_index and core.repository_verification_strategy(repo) != 'skip-provenance':
+        raise RuntimeError(f'{repo.name}: {kind} metadata has no checksum')
+    return compressed
 
 
 def load_supplemental(repo, refs, reporter, retries):
@@ -29,12 +59,7 @@ def load_supplemental(repo, refs, reporter, retries):
     for kind, ref in refs.items():
         if kind == 'primary' or (kind != 'modules' and not getattr(repo, 'preserve_repository_metadata', False)):
             continue
-        compressed = core.fetch_bytes(ref.url, reporter, retries=retries, repo=repo)
-        if ref.checksum:
-            if core._hash_bytes(compressed, ref.checksum_type).lower() != ref.checksum.lower():
-                raise RuntimeError(f'{repo.name}: {kind} metadata checksum mismatch')
-        elif not repo.allow_unverified_index and core.repository_verification_strategy(repo) != 'skip-provenance':
-            raise RuntimeError(f'{repo.name}: {kind} metadata has no checksum')
+        compressed = fetch_verified_metadata(repo, kind, ref, reporter, retries)
         expanded = core.decompress_metadata(compressed, ref.url)
         if ref.open_checksum and core._hash_bytes(expanded, ref.open_checksum_type).lower() != ref.open_checksum.lower():
             raise RuntimeError(f'{repo.name}: {kind} expanded metadata checksum mismatch')
@@ -60,8 +85,14 @@ def filter_candidates(packages, inventory, architecture, failures=None):
         active = active_module_documents(docs, inventory, architecture)
     else:
         for component in module_components(docs):
+            skipped = {}
             try:
-                active.extend(active_module_documents(component, inventory, architecture))
+                active.extend(active_module_documents(component, inventory, architecture, skipped))
+                for doc in component:
+                    data = doc.get('data', {})
+                    if doc.get('document') == 'modulemd' and str(data.get('name')) in skipped:
+                        for identity in data.get('artifacts', {}).get('rpms', []):
+                            failures.setdefault(identity.rsplit('-', 2)[0], skipped[str(data['name'])])
             except RuntimeError as exc:
                 identities = {identity for doc in component if doc.get('document') == 'modulemd'
                               for identity in doc.get('data', {}).get('artifacts', {}).get('rpms', [])}
@@ -161,4 +192,4 @@ def validate_selected_modules(sources, selected, inventory, architecture):
         if identities.intersection(selected_ids):
             relevant.extend(component)
     if relevant:
-        active_module_documents(relevant, inventory, architecture)
+        active_module_documents(relevant, inventory, architecture, {})

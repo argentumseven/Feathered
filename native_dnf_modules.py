@@ -34,6 +34,7 @@ def run_modular_conformance(root, make_rpm):
         ('fnm-app', '1.0', 'fnm-runtime = 1.0', 'apps:stable:1:stable9'),
         ('fnm-app', '2.0', 'fnm-runtime = 2.0', 'apps:stable:1:next9'),
         ('fnm-app', '3.0', 'fnm-runtime = 1.0', 'apps:stable:1:stable8'),
+        ('fnm-app', '4.0', 'fnm-runtime = 1.0', 'apps:stable:2:rebuilt9'),
     ]
     for name, version, requires, label in builds:
         make_rpm(fixture, payloads, name, requires, version=version, modularity_label=label)
@@ -49,12 +50,15 @@ def run_modular_conformance(root, make_rpm):
     stable = _module('apps', 'stable', 'stable9', 'fnm-app', '1.0', {'runtime': ['stable'], 'platform': ['el9']})
     next_context = _module('apps', 'stable', 'next9', 'fnm-app', '2.0', {'runtime': ['next'], 'platform': ['el9']})
     other_platform = _module('apps', 'stable', 'stable8', 'fnm-app', '3.0', {'runtime': ['stable'], 'platform': ['el8']})
+    rebuilt = _module('apps', 'stable', 'rebuilt9', 'fnm-app', '4.0', {'runtime': ['stable'], 'platform': ['el9']})
+    rebuilt['data']['version'] = 2
     default = {'document': 'modulemd-defaults', 'version': 1, 'data': {'module': 'apps', 'stream': 'stable'}}
     enabled_next = {'runtime': {'state': 'enabled', 'stream': 'next'}}
     disabled_runtime = {'runtime': {'state': 'disabled'}}
     scenarios = [
         ('dependent stream', [stable, runtime], {}, '1.0', 'fnm-app'),
         ('captured context', [stable, next_context, runtime, runtime_next], enabled_next, '2.0', 'fnm-app'),
+        ('rebuilt context', [stable, rebuilt, runtime], {}, '4.0', 'fnm-app'),
         ('platform context', [stable, other_platform, runtime], {}, '1.0', 'fnm-app'),
         ('disabled dependency', [stable, runtime], disabled_runtime, None, 'fnm-app'),
         ('unrelated ambiguous contexts', [stable, next_context, runtime, runtime_next], {}, '1.0', 'fnm-plain'),
@@ -92,7 +96,7 @@ def run_modular_conformance(root, make_rpm):
                 raise RuntimeError(f'[{label}] Feathered accepted a disabled module dependency')
             expected = {(root_name, expected_version)}
             if root_name == 'fnm-app':
-                expected.add(('fnm-runtime', expected_version))
+                expected.add(('fnm-runtime', '2.0' if states == enabled_next else '1.0'))
             actual = {(p.name, p.version) for p in result.selected}
             if result.unresolved or result.conflicts or actual != expected:
                 raise RuntimeError(f'[{label}] Incorrect modular closure: {actual}, {result.unresolved}, {result.conflicts}')
