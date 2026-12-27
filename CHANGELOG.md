@@ -17,6 +17,9 @@
   - RPM packages are indexed once per analysis instead of once per pass, and freeing that index no longer freezes the window. Analyzing Docker on Rocky Linux 8 takes about a fifth less time.
   - The CodeReady Builder source uses the name PowerTools on release 8. It pointed to an address that does not exist.
   - The Container Tools suite preset is no longer offered on release 8, where it is a module instead of a package. Use the Podman + Buildah + Skopeo preset.
+- The Cockpit and Storage presets build on Enterprise Linux 10, as does any bundle that includes a kernel on release 8, 9 or 10. RPM packages can carry rules such as "if `sdubby` is installed, it must be newer than 1.0-3". Without a captured inventory, Feathered adds the package such a rule asks for, but it also failed when no source had that package:
+  - A rule no longer blocks the bundle when no enabled source has the package it is about. It still does when a source offers that package, or when the bundle or the captured target contains it.
+  - A rule with extra parentheses, such as `((linux-firmware >= 20250521) if linux-firmware)`, is read correctly.
 - The window no longer freezes while package lists are read. In a test with Ubuntu 24.04 and Docker the longest pause fell from 7 seconds to half a second, and with Rocky Linux 9 thirty pauses became one.
 - The APT installer works from a home folder or a USB drive that only one user can open. APT read the bundle as its own unprivileged user and failed with "Permission denied". The same is fixed for pacman's download user.
 - The RPM installer no longer reports failure after a successful install when run through `sudo` by a normal user.
