@@ -28,6 +28,82 @@ A build can produce:
 
 Workload mode offers dependency-complete acquisition and an explicit **Workload packages only** alternative. Workload/vendor repositories constrain where requested roots come from; every other enabled target-compatible repository may satisfy transitive dependencies. If the operator disables every separate dependency provider, Feathered falls back to package-only acquisition instead of pretending the workload is install-complete. Package-only output is not represented as a complete offline transaction and does not receive the normal offline installer.
 
+## How it works, step by step
+
+<!-- The screenshots live in docs/images of commit 43d15578f7d4, not in the
+     current tree, so that release source archives stay free of them. To replace one,
+     commit the new file, remove it in the next commit, and link to the first commit. -->
+
+This example puts Docker Engine on an Ubuntu 24.04 server that has no network. The six steps are the same for every distribution.
+
+**1. Linux Distribution.** Choose the distribution, release and architecture of the offline machine.
+
+![Step 1: Ubuntu 24.04 on amd64 is selected as the target](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/1-distribution.png)
+
+**2. Content.** Choose what to collect. A workload preset knows which packages belong together.
+
+![Step 2: the Docker Engine workload preset is selected, with its dependencies](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/2-content.png)
+
+**3. Repositories.** The matching package sources are already filled in. Change them, or add your own mirrors, if you need to.
+
+![Step 3: the Ubuntu repositories that will be used are listed](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/3-repositories.png)
+
+**4. Provenance & Keying.** Optional. Feathered checks what the sources publish and continues. Add keyrings or stricter rules here if you want them.
+
+<details>
+<summary>Show step 4</summary>
+
+![Step 4: the enabled package sources and the optional verification settings](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/4-provenance.png)
+
+</details>
+
+**5. Output Directories.** Choose where the bundle is written and how its folder is named.
+
+![Step 5: the output folder and the name of the bundle folder](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/5-output.png)
+
+**6. Review & build.** **Analyze dependency closure** shows every package, its source, why it is needed, and the total size, before anything is downloaded.
+
+![Step 6 after analysis: 34 packages, 85.9 MB, with the reason for each package](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/6-review.png)
+
+**Build offline bundle** downloads the packages and writes the bundle.
+
+![Step 6 during the build: packages are downloaded one after another with progress shown](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/7-build.png)
+
+**Install.** Copy the bundle folder to the offline machine, for example on a USB drive, and run its installer. This is shortened output from an Ubuntu 24.04 container without network access:
+
+```console
+$ bash install-offline.sh
+Target installation contract checked.
+containerd.io_2.4.3-1~ubuntu.24.04~noble_amd64.deb: OK
+docker-ce_29.10.2-1~ubuntu.24.04~noble_amd64.deb: OK
+...
+0 upgraded, 18 newly installed, 0 to remove and 1 not upgraded.
+Do you want to continue? [Y/n] y
+...
+Setting up docker-ce (5:29.10.2-1~ubuntu.24.04~noble) ...
+
+$ docker --version
+Docker version 29.10.2, build 57d3ebd
+```
+
+See [Installing a bundle on the target](#installing-a-bundle-on-the-target) for details.
+
+### Choosing exact packages
+
+Set the mode in step 2 to **Choose packages**. Step 3 then lets you search the repositories and pick packages at specific versions. Dependencies are still added for you.
+
+![Step 3 in package mode: search results for nginx, with tmux and haproxy already picked](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/choose-packages.png)
+
+### Mirroring entire repositories
+
+Set the mode in step 2 to **Entire repository (mirror)**, then tick the repositories to copy in step 3.
+
+![Step 3 in mirror mode: three Debian repositories are ticked for mirroring](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/mirror-repositories.png)
+
+In step 6, **Inventory** shows the number of packages and the total size before you start the mirror. Here, that is 72,506 packages and 136.4 GB.
+
+![Step 6 in mirror mode: 72,506 package records and 136.4 GB across three mirrors](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/mirror-review.png)
+
 ## Default workflow
 
 Choose a distribution and release, then select a workload, exact packages, or a
