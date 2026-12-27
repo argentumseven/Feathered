@@ -86,7 +86,10 @@ def rpm_retained_failures(selected: Sequence[Package], inventory: TargetInventor
         if req.name.startswith('rpmlib('):
             return True
         from rpm_resolution import (parse_grouped_requirement, parse_nested_rich_if_with_or,
-                                    parse_rich_if_or_condition)
+                                    parse_rich_if_or_condition, split_rich_and)
+        operands = split_rich_and(req)
+        if len(operands) > 1:
+            return all(satisfied(operand) for operand in operands)
         grouped = parse_grouped_requirement(req)
         if grouped:
             return satisfied(grouped)

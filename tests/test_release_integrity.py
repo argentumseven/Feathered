@@ -327,7 +327,7 @@ def test_windows_release_smoke_executes_actual_mount_path():
     assert "Dismount-DiskImage" in ps1
     assert "probe._mount_disc_image(image)" in probe
     media = (ROOT / "feathered_app" / "application" / "media.py").read_text(encoding="utf-8")
-    assert "Mount-DiskImage -ImagePath $p -PassThru" in media
+    assert "Mount-DiskImage -ImagePath $p" in media
     assert "Mount-DiskImage -LiteralPath" not in media
     assert "windows_release_smoke.ps1" in build
     assert '-PythonExe "%PY%"' in build

@@ -396,6 +396,7 @@ def run_dnf_conformance() -> str:
         _make_rpm(root, upstream, "fnc-extra")
         _make_rpm(root, upstream, "fnc-conditional-or", "fnc-trigger, (fnc-extra if (fnc-trigger or fnc-other-trigger))")
         _make_rpm(root, upstream, "fnc-grouped-leaf", "(fnc-leaf >= 1.0)")
+        _make_rpm(root, upstream, "fnc-conditional-and", "fnc-trigger, ((fnc-extra and fnc-leaf >= 1.0) if (fnc-trigger or fnc-other-trigger))")
 
         scenarios = [
             ("transitive depth", "fnc-deep", ("fnc-deep", "fnc-mid", "fnc-leaf")),
@@ -404,6 +405,7 @@ def run_dnf_conformance() -> str:
             ("account dependencies", "fnc-needs-account", ("fnc-needs-account", "fnc-accounts")),
             ("nested same-package WITH/OR", "fnc-rich", ("fnc-rich", "fnc-trigger", "fnc-rich-provider")),
             ("conditional OR", "fnc-conditional-or", ("fnc-conditional-or", "fnc-trigger", "fnc-extra")),
+            ("conditional AND", "fnc-conditional-and", ("fnc-conditional-and", "fnc-trigger", "fnc-extra", "fnc-leaf")),
             ("parenthesized leaf", "fnc-grouped-leaf", ("fnc-grouped-leaf", "fnc-leaf")),
         ]
 

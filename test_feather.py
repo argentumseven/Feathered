@@ -4450,7 +4450,7 @@ def test_native_dnf_conformance_has_real_offline_transaction_oracle(monkeypatch)
     all_names = (
         "fnc-deep fnc-mid fnc-leaf fnc-needs-new fnc-versioned "
         "fnc-needs-virtual fnc-provider fnc-needs-account fnc-accounts "
-        "fnc-rich fnc-trigger fnc-rich-provider fnc-conditional-or fnc-extra fnc-grouped-leaf"
+        "fnc-rich fnc-trigger fnc-rich-provider fnc-conditional-and fnc-conditional-or fnc-extra fnc-grouped-leaf"
     )
 
     def fake_run(command, **kwargs):
@@ -4471,11 +4471,11 @@ def test_native_dnf_conformance_has_real_offline_transaction_oracle(monkeypatch)
     assert line.endswith("modular fixture tier")
     assert len(modular_runs) == 1
     assert modular_runs[0][1] is native_conformance._make_rpm
-    assert len(written) == 7
-    assert len(commands) == 8
+    assert len(written) == 8
+    assert len(commands) == 9
     assert [command[-1] for command in commands] == [
         "fnc-deep", "fnc-deep", "fnc-needs-new", "fnc-needs-virtual", "fnc-needs-account",
-        "fnc-rich", "fnc-conditional-or", "fnc-grouped-leaf"]
+        "fnc-rich", "fnc-conditional-or", "fnc-conditional-and", "fnc-grouped-leaf"]
     repo_args = [next(part for part in command if part.startswith("--repofrompath=feathered,"))
                  for command in commands]
     assert repo_args[0].startswith("--repofrompath=feathered,file:///")

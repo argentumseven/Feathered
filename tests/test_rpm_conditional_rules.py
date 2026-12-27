@@ -2,6 +2,7 @@
 import pytest
 
 import core
+from rpm_resolution import split_rich_and
 from test_feather import rpm_pkg
 from transaction_inventory import rpm_retained_failures
 
@@ -88,3 +89,47 @@ def test_captured_target_reads_a_parenthesized_dependency():
     inventory = core.TargetInventory(nevras={owner.nevra, firmware.nevra},
                                      relationships_complete=True, retained_packages=[owner, firmware])
     assert not rpm_retained_failures([], inventory)
+
+
+BIND = '((python-utils and selinux-utils >= 2) if (targeted or mls))'
+
+
+@pytest.mark.parametrize('rule, parts', [
+    (BIND, ['(python-utils if (targeted or mls))', '(selinux-utils >= 2 if (targeted or mls))']),
+    ('(a and b and c >= 2)', ['(a)', '(b)', '(c >= 2)']),
+    ('(a and (b or c) and (d with e))', ['(a)', '(b or c)', '(d with e)']),
+    ('((a and (b and c)) if d)', ['(a if d)', '(b if d)', '(c if d)']),
+    ('(a if (b and c))', ['(a if (b and c))']),
+    ('(a or (b and c))', ['(a or (b and c))']),
+    ('python3dist(a and b)', ['python3dist(a and b)']),
+    (NESTED, [NESTED]),
+])
+def test_and_rules_are_split_only_where_that_means_the_same(rule, parts):
+    assert [part.name for part in split_rich_and(core.Requirement(rule))] == parts
+
+
+def test_and_rule_includes_every_operand():
+    """The DNS server `bind` on Enterprise Linux 8 and 9 has two such rules."""
+    utils = [rpm_pkg('python-utils', '1'), rpm_pkg('selinux-utils', '1'), rpm_pkg('selinux-utils', '3')]
+    result, _ = resolve([app(BIND), *utils, rpm_pkg('targeted', '1')])
+    assert not result.unresolved
+    assert {(p.name, p.version) for p in result.selected} == {
+        ('app', '1'), ('python-utils', '1'), ('selinux-utils', '3')}
+    result, _ = resolve([app('(first and second)'), rpm_pkg('first', '1'), rpm_pkg('second', '1')])
+    assert not result.unresolved and names(result) == {'app', 'first', 'second'}
+
+
+def test_and_rule_names_only_the_missing_operand():
+    result, _ = resolve([app(BIND), rpm_pkg('python-utils', '1'), rpm_pkg('targeted', '1')])
+    assert missing(result) == ['selinux-utils']
+
+
+@pytest.mark.parametrize('present, broken', [
+    ([], False), (['targeted'], True), (['targeted', 'python-utils'], True),
+    (['targeted', 'python-utils', 'selinux-utils'], False),
+])
+def test_captured_target_checks_every_operand(present, broken):
+    retained = [app(BIND), *[rpm_pkg(name, '2') for name in present]]
+    inventory = core.TargetInventory(nevras={p.nevra for p in retained},
+                                     relationships_complete=True, retained_packages=retained)
+    assert bool(rpm_retained_failures([], inventory)) is broken
