@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 import core
+from test_feather import rpm_pkg
 
 SCENARIOS = ('ordinary', 'constrained', 'mixed', 'unsatisfiable', 'source-pinned', 'virtual', 'python-alias', 'empty-filter')
 GOLDEN = Path(__file__).parent / 'fixtures/provider_resolution.json'
@@ -128,3 +129,34 @@ def test_indexed_satisfaction_does_not_rescan_large_unrelated_provides(monkeypat
     # A filtered index without this package still needs the legacy fallback.
     monkeypatch.setattr(rpm, 'package_satisfies', original)
     assert rpm._indexed_package_satisfies({}, package, core.Requirement('kernel(symbol-999)'))
+
+
+def test_one_resolution_indexes_its_packages_once_and_frees_the_index(monkeypatch):
+    """Every pass over Enterprise Linux 8 would otherwise index eleven million entries."""
+    original = core.build_provider_index
+    built = []
+    def counted(packages, reporter=None):
+        built.append(original(packages, reporter))
+        return built[-1]
+    monkeypatch.setattr(core, 'build_provider_index', counted)
+    packages = [rpm_pkg('app', '1', [core.Requirement('lib')]),
+                rpm_pkg('lib', '1'), rpm_pkg('lib', '2', [core.Requirement('absent')])]
+    events = []
+    result = core.resolve([('app', None, None)], packages, 'x86_64', core.BuildOptions(),
+                          core.Reporter(log=events.append))
+    assert sorted(p.nevra for p in result.selected) == [packages[0].nevra, packages[1].nevra]
+    assert events.count('Building provider index...') > 1
+    assert built == [{}]
+
+
+def test_index_is_freed_when_resolution_is_cancelled(monkeypatch):
+    original = core.build_provider_index
+    built = []
+    monkeypatch.setattr(core, 'build_provider_index',
+                        lambda packages, reporter=None: built.append(original(packages, reporter)) or built[-1])
+    def cancel(message):
+        if message.startswith('Root:'):
+            raise core.Cancelled()
+    with pytest.raises(core.Cancelled):
+        core.resolve([('app', None, None)], [rpm_pkg('app', '1')], 'x86_64', core.BuildOptions(), core.Reporter(log=cancel))
+    assert built == [{}]

@@ -151,8 +151,10 @@ def mixed_packages():
     repo = core.RepoSpec('mixed', 'https://fixture.invalid')
     app, modular = rpm_pkg('plain-app', '1', repo=repo), rpm_pkg('modular-tool', '1', repo=repo)
     artifact = 'modular-tool-0:1-1.el9.x86_64'
-    repo.module_documents = [default('tools'), module('tools', context='first', artifacts=[artifact]),
-                             module('tools', context='second', artifacts=[artifact])]
+    # The two builds need different runtime streams, and nothing says which one the target uses.
+    repo.module_documents = [default('tools'), module('runtime', 'old'), module('runtime', 'new'),
+        module('tools', context='first', requires={'runtime': ['old']}, artifacts=[artifact]),
+        module('tools', context='second', requires={'runtime': ['new']}, artifacts=[artifact])]
     return app, modular
 
 

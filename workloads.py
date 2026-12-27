@@ -328,6 +328,8 @@ def _builtins() -> List[WorkloadProfile]:
             versioned_packages=["container-tools"],
             verification_commands=["podman --version", "buildah --version", "skopeo --version"],
             supported_distros=["rhel", "rocky", "alma", "centos-stream"],
+            # On release 8 container-tools is a module, not a package to install.
+            unsupported_releases={"rhel": ["8"], "rocky": ["8"], "alma": ["8"]},
         ),
         WorkloadProfile(
             key="podman",

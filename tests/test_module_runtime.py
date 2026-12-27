@@ -92,15 +92,78 @@ def test_missing_dependency_and_platform_mismatch_report_reason():
         selected([default('app'), module('app', requires={'platform': ['el8']})], inventory(platform='platform:el9'))
 
 
-@pytest.mark.parametrize('kind', ['streams', 'contexts'])
-def test_unresolved_choices_do_not_depend_on_repository_order(kind):
-    if kind == 'streams':
-        docs = [default('app'), module('app', requires={'runtime': []}), module('runtime', 'old'), module('runtime', 'new')]
-    else:
-        docs = [default('app'), module('app', context='old'), module('app', context='new')]
+def test_unresolved_streams_do_not_depend_on_repository_order():
+    docs = [default('app'), module('app', requires={'runtime': []}), module('runtime', 'old'), module('runtime', 'new')]
     for rows in (docs, list(reversed(docs))):
-        with pytest.raises(RuntimeError, match='Ambiguous module'):
+        with pytest.raises(RuntimeError, match='Ambiguous module streams: runtime'):
             selected(rows)
+
+
+def test_rebuilds_of_one_stream_are_all_active_as_in_dnf():
+    """Enterprise Linux 8 rebuilds a stream under a new context without retiring the old one."""
+    docs = [default('app'), default('perl', '5.26'),
+            module('app', context='old', version=1, requires={'perl': ['5.26']}),
+            module('app', context='new', version=2, requires={'perl': ['5.26'], 'yaml': []}),
+            module('app', context='other', version=2, requires={'perl': ['5.32']}),
+            default('yaml'), module('yaml'), module('perl', '5.26'), module('perl', '5.32')]
+    for rows in (docs, list(reversed(docs))):
+        assert {row for row in selected(rows) if row[0] == 'app'} == {
+            ('app', 'stable', 'old'), ('app', 'stable', 'new')}
+
+
+def test_default_ruled_out_by_the_target_does_not_block_linked_modules():
+    """Disabling nginx, as nginx.org's packages need, must not take Apache away."""
+    repo = core.RepoSpec('modules', 'https://fixture.invalid')
+    httpd, php, plain = (rpm_pkg(name, '1', repo=repo) for name in ('httpd', 'php', 'plain'))
+    repo.module_documents = [default('httpd'), default('nginx'), default('php'),
+        module('httpd', artifacts=['httpd-0:1-1.el9.x86_64']), module('nginx'),
+        module('php', requires={'httpd': ['stable'], 'nginx': []}, artifacts=['php-0:1-1.el9.x86_64'])]
+    inv = inventory({'nginx': {'state': 'disabled'}})
+    failures = {}
+    assert filter_candidates([httpd, php, plain], inv, 'x86_64', failures) == [httpd, plain]
+    assert list(failures) == ['php'] and 'for php:stable.' in failures['php']
+    options = core.BuildOptions(target_inventory=inv)
+    result = core.resolve([('httpd', None, None)], [httpd, php, plain], 'x86_64', options, core.Reporter())
+    assert result.selected == [httpd] and not result.unresolved
+    with pytest.raises(RuntimeError, match='No compatible module runtime dependency set for php:stable'):
+        core.resolve([('php', None, None)], [httpd, php, plain], 'x86_64', options, core.Reporter())
+
+
+def test_stream_enabled_on_the_target_is_never_left_out():
+    docs = [default('app'), module('app', requires={'absent': ['1']}), module('other')]
+    inv = inventory({'app': {'state': 'enabled', 'stream': 'stable'}})
+    with pytest.raises(RuntimeError, match='No compatible module'):
+        active_module_documents(docs, inv, 'x86_64', {})
+
+
+def test_newest_package_wins_between_active_rebuilds():
+    repo = core.RepoSpec('modules', 'https://fixture.invalid')
+    old, new = rpm_pkg('app', '1', repo=repo), rpm_pkg('app', '2', repo=repo)
+    repo.module_documents = [default('app'),
+        module('app', context='old', artifacts=['app-0:1-1.el9.x86_64']),
+        module('app', context='new', version=2, artifacts=['app-0:2-1.el9.x86_64'])]
+    for packages in ([old, new], [new, old]):
+        result = core.resolve([('app', None, None)], packages, 'x86_64', core.BuildOptions(), core.Reporter())
+        assert result.selected == [new] and not result.unresolved
+
+
+def test_many_rebuilt_modules_stay_within_the_search_limit():
+    """Perl has eleven linked modules on Enterprise Linux 8, each with several rebuilds."""
+    docs = []
+    for number in range(30):
+        name = f'm{number}'
+        docs.append(default(name))
+        for build in range(4):
+            requires = {f'm{(number + step) % 30}': [] for step in range(1, build + 2)}
+            docs.append(module(name, context=f'c{build}', requires=requires))
+    assert len(selected(docs)) == 120
+
+
+@pytest.mark.parametrize('platforms', [[], ['-el7']])
+def test_module_that_accepts_any_platform_is_usable(platforms):
+    docs = [default('app'), module('app', requires={'platform': platforms})]
+    assert selected(docs) == {('app', 'stable', 'ctx')}
+    assert selected(docs, inventory(platform='platform:el8')) == {('app', 'stable', 'ctx')}
 
 
 def test_duplicate_documents_and_dependency_alternatives_do_not_create_ambiguity():

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import apt_core
 import core
 import profiles
+from rpm_resolution import ReusableProviderIndex
 from profiles import RepoTemplate
 import verify_workload_matrix as drift
 from workloads import WorkloadProfile
@@ -214,7 +215,7 @@ def test_rpm_provider_index_reused_only_for_identical_universe(monkeypatch):
         return original(packages, reporter)
 
     monkeypatch.setattr(core, 'build_provider_index', build)
-    cached = drift.cached_rpm_index_builder()
+    cached = ReusableProviderIndex(core.build_provider_index)
     first = cached([app], core.Reporter())
     assert cached([app], core.Reporter()) is first
     assert cached([app, dep], core.Reporter()) is not first
@@ -234,7 +235,7 @@ def test_rpm_workloads_reuse_index_without_changing_outcomes(monkeypatch):
         return original(packages, reporter)
 
     monkeypatch.setattr(core, 'build_provider_index', counted)
-    builder = drift.cached_rpm_index_builder()
+    builder = ReusableProviderIndex(core.build_provider_index)
     first = drift.check_workload(workload, profile, [package], 'x86_64',
                                  rpm_index_builder=builder)
     first_count = len(calls)

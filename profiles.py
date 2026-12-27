@@ -334,8 +334,14 @@ VAULT_NOTE = ("Vault mirror for superseded point releases. Enable this (and disa
               "repository above) when the live archive no longer carries this point release.")
 
 
+def codeready_channel(version: str) -> str:
+    """Name of the CodeReady Builder channel on Rocky/Alma; release 8 calls it PowerTools."""
+    return "PowerTools" if _major(version) == "8" else "CRB"
+
+
 def _rocky_repos(version: str, arch: str) -> List[RepoTemplate]:
     major = _major(version)
+    codeready = codeready_channel(version)
     live = "https://download.rockylinux.org/pub/rocky"
     vault = "https://dl.rockylinux.org/vault/rocky"
     # Keep the legacy profile-level evidence hint inside the same US-only
@@ -364,7 +370,7 @@ def _rocky_repos(version: str, arch: str) -> List[RepoTemplate]:
         RepoTemplate("Rocky AppStream (current stream)", f"{live}/{major}/AppStream/{arch}/os/",
                      "dependency", 47, True, "Major-version stream fallback.", version, optional=True,
                      evidence_suggestions=[rocky_mirror(major, "AppStream")]),
-        RepoTemplate("Rocky CRB", f"{live}/{version}/CRB/{arch}/os/", "dependency", 55, major != "8", "Optional dependency source.", version, optional=True),
+        RepoTemplate(f"Rocky {codeready}", f"{live}/{version}/{codeready}/{arch}/os/", "dependency", 55, True, "Optional dependency source.", version, optional=True),
         RepoTemplate("Rocky Extras", f"{live}/{version}/extras/{arch}/os/", "dependency", 60, True, "Distribution extras repository.", version, optional=True),
         # Once a point release is superseded it is moved off the live mirror.
         # Ship the vault locations pre-configured so recovering an exact older
@@ -376,6 +382,7 @@ def _rocky_repos(version: str, arch: str) -> List[RepoTemplate]:
 
 def _alma_repos(version: str, arch: str) -> List[RepoTemplate]:
     major = _major(version)
+    codeready = codeready_channel(version)
     # OSUOSL carries the AlmaLinux tree under the same relative
     # layout, making it a convenient evidence peer for the default CDN.
     evidence_base = "https://ftp.osuosl.org/pub/almalinux"
@@ -404,7 +411,7 @@ def _alma_repos(version: str, arch: str) -> List[RepoTemplate]:
                      evidence_suggestions=[EvidenceCandidate(
                          f"{evidence_base}/{major}/AppStream/{arch}/os/",
                          "OSU Open Source Lab AlmaLinux mirror", REL_EXACT_MIRROR, AUTH_INDEPENDENT)]),
-        RepoTemplate("AlmaLinux CRB", f"https://repo.almalinux.org/almalinux/{version}/CRB/{arch}/os/", "dependency", 55, major != "8", "", version, optional=True),
+        RepoTemplate(f"AlmaLinux {codeready}", f"https://repo.almalinux.org/almalinux/{version}/{codeready}/{arch}/os/", "dependency", 55, True, "", version, optional=True),
         RepoTemplate("AlmaLinux Extras", f"https://repo.almalinux.org/almalinux/{version}/extras/{arch}/os/", "dependency", 60, True, "Distribution extras repository.", version, optional=True),
         RepoTemplate("AlmaLinux BaseOS (vault)", f"https://repo.almalinux.org/vault/{version}/BaseOS/{arch}/os/", "dependency", 41, False, VAULT_NOTE, version, optional=True),
         RepoTemplate("AlmaLinux AppStream (vault)", f"https://repo.almalinux.org/vault/{version}/AppStream/{arch}/os/", "dependency", 46, False, VAULT_NOTE, version, optional=True),

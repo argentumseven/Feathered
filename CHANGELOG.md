@@ -9,6 +9,14 @@
 
 ## Fixed
 
+- Bundles for Rocky Linux, AlmaLinux and RHEL 8 can be built again:
+  - Their BaseOS package list is no longer rejected for its size. Every kernel build repeats the same symbol list, so Rocky Linux 8 lists 5.4 million dependency entries of which 85,000 are distinct. Feathered now keeps one copy of each, which cuts the memory for that list from 1.6 GB to 155 MB and loads it about 40% faster. The new limits leave room for these lists to keep growing; `FEATHERED_MAX_RPM_METADATA_RELATIONSHIP_RECORDS` and the new `FEATHERED_MAX_RPM_METADATA_EXPANDED_BYTES` change them.
+  - Writing the bundle's module metadata no longer crashes. Unquoted stream names such as `1.20` were read as numbers, which also turned them into `1.2`.
+  - Module streams are chosen as DNF chooses them. Several builds of one stream counted as ambiguous, which blocked Perl, Python 3.6, Ruby, MariaDB and, on AlmaLinux, Apache. A default stream that the target's enabled or disabled streams rule out is left out by itself, instead of blocking every module linked to it.
+  - A dependency on a file that the package list leaves out, such as the one `platform-python-devel` has, is looked up in the repository's file list. This applies to every RPM distribution, and the file list is read only when a build needs it.
+  - RPM packages are indexed once per analysis instead of once per pass, and freeing that index no longer freezes the window. Analyzing Docker on Rocky Linux 8 takes about a fifth less time.
+  - The CodeReady Builder source uses the name PowerTools on release 8. It pointed to an address that does not exist.
+  - The Container Tools suite preset is no longer offered on release 8, where it is a module instead of a package. Use the Podman + Buildah + Skopeo preset.
 - The window no longer freezes while package lists are read. In a test with Ubuntu 24.04 and Docker the longest pause fell from 7 seconds to half a second, and with Rocky Linux 9 thirty pauses became one.
 - The APT installer works from a home folder or a USB drive that only one user can open. APT read the bundle as its own unprivileged user and failed with "Permission denied". The same is fixed for pacman's download user.
 - The RPM installer no longer reports failure after a successful install when run through `sudo` by a normal user.

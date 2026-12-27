@@ -160,6 +160,9 @@ def load_repository_once(
     primary = refs.get("primary")
     if primary is None:
         raise RuntimeError(f"{repo.name}: repomd.xml contains no primary metadata")
+    # Read only if a dependency needs a file that primary metadata leaves out.
+    setattr(repo, "file_list_ref", refs.get("filelists"))
+    setattr(repo, "searched_files", set())
     reporter.log(f"{repo.name}: primary -> {primary.url}")
     compressed = services.fetch_bytes(
         primary.url,
