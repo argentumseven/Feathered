@@ -110,7 +110,7 @@ except (ImportError, ModuleNotFoundError):
     zstd = None
 
 
-FEATHERED_VERSION = "1.4.1"
+FEATHERED_VERSION = "1.5.0"
 USER_AGENT = f"Feathered-Airgap-Sideloader/{FEATHERED_VERSION}"
 RPM_NS = _rpm_metadata.RPM_NS
 
