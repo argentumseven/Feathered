@@ -132,8 +132,11 @@ def test_rpm_matrix_empty_target_skips_inactive_rich_condition():
     workload = WorkloadProfile('fixture', 'fixture', ['app'], '')
     profile = SimpleNamespace(package_family='rpm', key='fedora', init_style='')
     empty = drift.check_workload(workload, profile, [app], 'x86_64')
-    unknown = drift.check_workload(workload, profile, [app], 'x86_64', rpm_target_mode='unknown')
-    assert empty['status'] == 'ok'
+    # An unknown target may have the kernel only if one of the sources offers it.
+    kernel = core.Package('kernel-rt-core', 'x86_64', '0', '1', '1', 'core.rpm', 'sha256', '0' * 64, repo)
+    unknown = drift.check_workload(workload, profile, [app, kernel], 'x86_64', rpm_target_mode='unknown')
+    absent = drift.check_workload(workload, profile, [app], 'x86_64', rpm_target_mode='unknown')
+    assert empty['status'] == absent['status'] == 'ok'
     assert empty['validation_scope'].startswith('empty-target')
     assert unknown['status'] == 'blocked'
     assert unknown['unresolved'] == ['missing']

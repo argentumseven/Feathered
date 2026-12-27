@@ -60,7 +60,7 @@ def test_nested_with_must_not_combine_different_packages():
     app = package('example', requires=[core.Requirement('((left with (right or other)) if trigger)')])
     left = package('left')
     right = package('right')
-    result = core.resolve([('example', None, None)], [app, left, right], 'x86_64',
+    result = core.resolve([('example', None, None)], [app, left, right, package('trigger')], 'x86_64',
                           core.BuildOptions(), core.Reporter())
     assert result.unresolved
 

@@ -104,6 +104,15 @@ def _provider_candidates(index: Dict[str, List[ProviderMatch]], req: Requirement
     return out
 
 
+def _available_candidates(packages: Sequence[Package], index: Dict[str, List[ProviderMatch]],
+                          req: Requirement, reporter: Reporter) -> List[ProviderMatch]:
+    """Return provider candidates, looking up files that the package lists leave out."""
+    candidates = _provider_candidates(index, req)
+    if not candidates and req.name.startswith("/") and index_unlisted_files(packages, index, reporter):
+        candidates = _provider_candidates(index, req)
+    return candidates
+
+
 def _requirement_note(req: Requirement, candidates: Sequence[ProviderMatch]) -> str:
     """Explain an unresolved capability without calling every case a missing repo."""
     shown: List[str] = []
@@ -440,11 +449,14 @@ def _simple_requirement_from_text(text: str, kind: str = "requires") -> Optional
       container-selinux
       container-selinux >= 2:2.162.1
       glibc-gconv-extra(x86-64) = 2.34-275.el9_8
+      (linux-firmware >= 20150904-56)
 
     This intentionally does not pretend to implement the complete RPM rich
     dependency grammar. Unsupported expressions remain fail-closed.
     """
     text = (text or "").strip()
+    while (body := _rich_outer_body(text)) is not None:
+        text = body
     m = re.fullmatch(r"([^\s]+)(?:\s*(>=|<=|=|>|<)\s*([^\s]+))?", text)
     if not m:
         return None
@@ -953,6 +965,16 @@ def _resolve_pass(root_requests: Sequence[Tuple], packages: Sequence[Package],
             if other is not None:
                 blame_branch(other.name, unresolved_participants)
 
+    def offered(condition: Requirement) -> bool:
+        """Whether any enabled source could make the condition of an `if` rule true.
+
+        Shared spec files carry rules about packages that a distribution does not
+        have, such as Fedora's sdubby on Enterprise Linux 10. A dependency that is
+        missing as well must then not block the bundle.
+        """
+        return any(evr_satisfies(match.provide, condition, match.package)
+                   for match in _available_candidates(packages, index, condition, reporter))
+
     while queue:
         reporter.check_cancel()
         pkg = queue.popleft()
@@ -971,6 +993,7 @@ def _resolve_pass(root_requests: Sequence[Tuple], packages: Sequence[Package],
             if should_ignore(req):
                 continue
             reason_override = None
+            unmet_conditions: List[Requirement] = []
             grouped = parse_grouped_requirement(req) if req.name.startswith("(") else None
             if grouped is not None:
                 req = grouped
@@ -1005,6 +1028,10 @@ def _resolve_pass(root_requests: Sequence[Tuple], packages: Sequence[Package],
                                if nested_satisfied(match.package)]
                     provider = pick(matches, canonical_capability_name(left.name))
                     if provider is None:
+                        if not condition_true and not offered(condition):
+                            reporter.log(f"SKIP conditional rich dependency {format_requirement(req)} of "
+                                         f"{pkg.name}; no enabled source has {format_requirement(condition)}")
+                            continue
                         unresolved_at(pkg)
                         key = (req.name, req.flags, req.evr, "nested-rich")
                         if key not in unresolved_keys:
@@ -1172,6 +1199,8 @@ def _resolve_pass(root_requests: Sequence[Tuple], packages: Sequence[Package],
                 # capabilities are already installed. For an offline COMPLETE
                 # bundle, conservatively include the consequence so the bundle
                 # works when the condition is present on the destination.
+                if not condition_true:
+                    unmet_conditions = conditions
                 req = consequence
                 reason_override = f"conditional dependency of {pkg.name}: {format_requirement(consequence)} if {condition_text}"
                 reporter.log(f"RICH IF -> resolving {format_requirement(consequence)} (condition: {condition_text})")
@@ -1181,12 +1210,14 @@ def _resolve_pass(root_requests: Sequence[Tuple], packages: Sequence[Package],
             if inventory_satisfies(options.target_inventory, req):
                 installed_satisfied.add(format_requirement(req))
                 continue
-            all_candidates = _provider_candidates(index, req)
-            if not all_candidates and req.name.startswith("/") and index_unlisted_files(packages, index, reporter):
-                all_candidates = _provider_candidates(index, req)
+            all_candidates = _available_candidates(packages, index, req, reporter)
             candidates = [m for m in all_candidates if evr_satisfies(m.provide, req, m.package)]
             provider = pick(candidates, canonical_capability_name(req.name))
             if provider is None:
+                if unmet_conditions and not any(offered(condition) for condition in unmet_conditions):
+                    reporter.log(f"SKIP conditional dependency {format_requirement(req)} of {pkg.name}; "
+                                 f"no enabled source has it or meets its condition ({condition_text})")
+                    continue
                 unresolved_at(pkg)
                 key = (canonical_capability_name(req.name), req.flags, req.evr, req.kind)
                 if key not in unresolved_keys:
