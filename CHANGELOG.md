@@ -20,7 +20,7 @@
 - The Cockpit and Storage presets build on Enterprise Linux 10, as does any bundle that includes a kernel on release 8, 9 or 10. RPM packages can carry rules such as "if `sdubby` is installed, it must be newer than 1.0-3". Without a captured inventory, Feathered adds the package such a rule asks for, but it also failed when no source had that package:
   - A rule no longer blocks the bundle when no enabled source has the package it is about. It still does when a source offers that package, or when the bundle or the captured target contains it.
   - A rule with extra parentheses, such as `((linux-firmware >= 20250521) if linux-firmware)`, is read correctly.
-- Bundles with the DNS server `bind` build on Enterprise Linux 8 and 9. Its dependency rules of the form `((A and B) if C)`, and plain `(A and B)` rules, were reported as unsupported.
+- Bundles with the DNS server `bind` build on Enterprise Linux 9, and with `bind9.16` on release 8. Their dependency rules of the form `((A and B) if C)`, and plain `(A and B)` rules, were reported as unsupported.
 - Choosing an ISO on Windows no longer fails now and then with "no drive letter returned". Windows assigns the letter shortly after mounting, so Feathered now waits up to 15 seconds for it. If there still is none, the message says that the image is mounted and what to do.
 - The window no longer freezes while package lists are read. In a test with Ubuntu 24.04 and Docker the longest pause fell from 7 seconds to half a second, and with Rocky Linux 9 thirty pauses became one.
 - The APT installer works from a home folder or a USB drive that only one user can open. APT read the bundle as its own unprivileged user and failed with "Permission denied". The same is fixed for pacman's download user.
