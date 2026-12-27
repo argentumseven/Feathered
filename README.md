@@ -61,7 +61,7 @@ This example puts Docker Engine on an Ubuntu 24.04 server that has no network. T
 
 ![Step 5: the output folder and the name of the bundle folder](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/5-output.png)
 
-**6. Review & build.** **Analyze dependency closure** shows every package, its source, why it is needed, and the total size, before anything is downloaded.
+**6. Review & build.** **Analyze dependency closure** shows every package, its source, why it is needed, and the total size, before any package is downloaded.
 
 ![Step 6 after analysis: 34 packages, 85.9 MB, with the reason for each package](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/6-review.png)
 
