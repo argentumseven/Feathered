@@ -20,6 +20,7 @@ neighbours.
 from __future__ import annotations
 
 import copy
+import socket
 import sys
 from pathlib import Path
 
@@ -77,6 +78,25 @@ def _isolate_profile_release_state():
                         setattr(profile, field, copy.deepcopy(value))
                 except Exception:  # pragma: no cover - never fail a teardown
                     pass
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _refuse_the_internet():
+    """Every real window looks up releases online at startup; results must not depend on that."""
+    resolve = socket.getaddrinfo
+
+    def loopback_only(host, *args, **kwargs):
+        name = host.decode("ascii", "replace") if isinstance(host, bytes) else host
+        if name and name not in ("localhost", "::1", "::", "0.0.0.0") and not name.startswith("127."):
+            raise socket.gaierror(socket.EAI_NONAME, f"tests may not contact {name}")
+        return resolve(host, *args, **kwargs)
+
+    # For the whole session: a lookup can outlive the test that opened its window.
+    socket.getaddrinfo = loopback_only
+    try:
+        yield
+    finally:
+        socket.getaddrinfo = resolve
 
 
 # ---------------------------------------------------------------------------

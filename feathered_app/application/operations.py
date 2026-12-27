@@ -564,6 +564,9 @@ class OperationsMixin(OperationRuntimeMixin):
         jobs = self.__dict__.get("_background_query_jobs")
         if jobs is not None:
             jobs.close()
+        release_refresh = self.__dict__.get("_auto_release_refresh_cancel")
+        if release_refresh is not None:
+            release_refresh.set()
 
     def _query_jobs(self):
         if self.__dict__.get("_app_closing", False):

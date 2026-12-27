@@ -14,6 +14,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from background_jobs import stop_before_exit
 from feathered_app.operation_state import OperationState, OperationStateMixin, _state_for
 
 
@@ -84,6 +85,7 @@ class OperationRuntime:
         except BaseException:
             self.worker = None
             raise
+        stop_before_exit(thread, self.cancel_event)
         return thread
 
     def request_cancel(self, *, force: bool = False) -> None:
