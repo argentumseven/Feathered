@@ -1,4 +1,5 @@
 """Mounting an ISO must wait for the drive letter, which Windows assigns later."""
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -26,28 +27,26 @@ def run_script(answers, mount='', script=media.MOUNT_SCRIPT):
                           input="C:\\it's $(1).iso\n", capture_output=True, text=True, timeout=60)
 
 
-@pytest.mark.skipif(not POWERSHELL, reason='PowerShell is not installed')
-def test_script_waits_until_windows_has_assigned_the_letter():
-    result = run_script("""
-        1 { Write-Error 'no volume yet' }
-        2 { [pscustomobject]@{ DriveLetter = $null } }
-        3 { [pscustomobject]@{ DriveLetter = [char]0 } }
-        default { [pscustomobject]@{ DriveLetter = [char]'E' } }""")
-    assert (result.returncode, result.stdout.strip()) == (0, 'E'), result.stderr
+# Only PowerShell can run the script, so these exist only where it does. On Windows
+# they always exist and fail, rather than disappear, if it cannot be found.
+if os.name == 'nt' or POWERSHELL:
+    def test_script_waits_until_windows_has_assigned_the_letter():
+        result = run_script("""
+            1 { Write-Error 'no volume yet' }
+            2 { [pscustomobject]@{ DriveLetter = $null } }
+            3 { [pscustomobject]@{ DriveLetter = [char]0 } }
+            default { [pscustomobject]@{ DriveLetter = [char]'E' } }""")
+        assert (result.returncode, result.stdout.strip()) == (0, 'E'), result.stderr
 
+    def test_script_gives_up_without_a_letter():
+        assert 'AddSeconds(15)' in media.MOUNT_SCRIPT
+        result = run_script('default { }', script=media.MOUNT_SCRIPT.replace('AddSeconds(15)', 'AddSeconds(1)'))
+        assert (result.returncode, result.stdout.strip()) == (0, ''), result.stderr
 
-@pytest.mark.skipif(not POWERSHELL, reason='PowerShell is not installed')
-def test_script_gives_up_without_a_letter():
-    assert 'AddSeconds(15)' in media.MOUNT_SCRIPT
-    result = run_script('default { }', script=media.MOUNT_SCRIPT.replace('AddSeconds(15)', 'AddSeconds(1)'))
-    assert (result.returncode, result.stdout.strip()) == (0, ''), result.stderr
-
-
-@pytest.mark.skipif(not POWERSHELL, reason='PowerShell is not installed')
-def test_script_reports_an_image_that_cannot_be_mounted():
-    result = run_script("default { [pscustomobject]@{ DriveLetter = [char]'E' } }", mount="throw 'file is corrupt'")
-    assert result.returncode != 0 and not result.stdout.strip()
-    assert 'file is corrupt' in result.stderr
+    def test_script_reports_an_image_that_cannot_be_mounted():
+        result = run_script("default { [pscustomobject]@{ DriveLetter = [char]'E' } }", mount="throw 'file is corrupt'")
+        assert result.returncode != 0 and not result.stdout.strip()
+        assert 'file is corrupt' in result.stderr
 
 
 @pytest.mark.parametrize('answer, root, message', [
