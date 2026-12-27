@@ -1,7 +1,21 @@
 # Unreleased
 
+## Changed
+
+- `install-offline.sh` asks the target's package manager for the packages you requested and lets it choose dependencies from the bundle. It used to force every bundled package to its exact version, which upgraded half of tightly coupled sets a normal server already has and made the package manager refuse the install. A requested package that is already installed at the bundled version or newer is skipped, so running the installer again is harmless and nothing is downgraded. A version you chose while building is still installed exactly. `FEATHERED_EXACT_PLAN=1` brings back the old behaviour.
+- New bundles include the offline installer by default. It depended on "Also generate repository metadata", which was off, so a default build had packages but no installer. The option now says what it controls.
+- Security checks are opt-in. A build records what it could not verify and continues; tick "Stop before downloading if anything could not be verified", or pass `--stop-on-trust-findings`, to stop instead. `install-offline.sh` no longer refuses unsigned packages unless `FEATHERED_REQUIRE_SIGNED=1` is set, or the bundle was built with vendor signatures required and confirmed for every package. `FEATHERED_ALLOW_UNSIGNED=1` still works for such bundles. Checksums are always verified.
+- A differential bundle no longer refuses a target whose copies of omitted dependencies differ from the baseline. It says so and leaves the decision to the package manager. A requested package that the bundle left out must still be installed.
+
 ## Fixed
 
+- The window no longer freezes while package lists are read. In a test with Ubuntu 24.04 and Docker the longest pause fell from 7 seconds to half a second, and with Rocky Linux 9 thirty pauses became one.
+- The APT installer works from a home folder or a USB drive that only one user can open. APT read the bundle as its own unprivileged user and failed with "Permission denied". The same is fixed for pacman's download user.
+- The RPM installer no longer reports failure after a successful install when run through `sudo` by a normal user.
+- On Arch-family targets, installing a second bundle that is not newer than the last one no longer fails with "target not found".
+- Requiring signatures works on targets with RPM 6, such as Fedora 44. It names imported keys by fingerprint, so every key was reported as missing.
+- The installer runs on Enterprise Linux 8, whose Python 3.6 is not available as `python3`.
+- The installer runs as root on systems without `sudo`, and explains what to do when the package manager refuses the install.
 - The payload cache no longer grows without limit. `.feathered-cache` kept a copy of every package from every build forever, so refreshing a bundle repeatedly filled the output drive (and, with the output on removable media, the transfer drive). It is now bounded: after each build, including a failed or cancelled one, entries the build did not use are expired after 30 days and then trimmed least recently used first to 2 GiB, while everything the build used is kept so a retry can still resume. Abandoned temporary files, orphaned payloads and dangling index entries are removed as well, and an older oversized cache is trimmed by the next build. Tune with `FEATHERED_PAYLOAD_CACHE_BYTES` and `FEATHERED_PAYLOAD_CACHE_DAYS`; `FEATHERED_PAYLOAD_CACHE_BYTES=0` turns the cache off.
 - A payload-cache problem no longer fails the build. A cache folder that was a symlink, group- or world-writable or owned by another user, a full disk while keeping a copy, or a malformed index entry aborted the build even though the package had already downloaded and verified. Feathered now logs one line per build and downloads as needed. The cache also declines to take the last 512 MB of free space, and a partly copied restore is removed.
 - Cache entries that can never restore are removed instead of being retried by every later build: tampered payloads, malformed index entries, and index entries whose payload is gone. An entry that fails a build's verification is kept, because that can be caused by the build's policy or an unreachable evidence source; a successful download replaces it.

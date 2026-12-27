@@ -116,10 +116,13 @@ def test_capture_reads_every_wizard_control():
     spec = capture(_host())
     flattened = json.dumps(spec.to_dict())
     scalar_vars = [name for name in build_spec.captured_variable_names()
-                   if name not in ("emit_repo_var", "sign_index_var", "pin_to_inventory_baseline_var", "advisories_acknowledged_var")]
+                   if name not in ("emit_repo_var", "sign_index_var", "pin_to_inventory_baseline_var", "advisories_acknowledged_var",
+                                    "review_findings_var")]
     missing = [name for name in scalar_vars if f"<{name}>" not in flattened]
     assert not missing, f"captured but never stored in the spec: {missing}"
-    flags = capture(_host(pin_to_inventory_baseline_var=False, advisories_acknowledged_var=True))
+    flags = capture(_host(pin_to_inventory_baseline_var=False, advisories_acknowledged_var=True,
+                          review_findings_var=True))
+    assert flags.provenance.review_findings is True
     assert flags.content.pin_to_inventory_baseline is False
     assert flags.content.advisories_acknowledged is True
 
@@ -141,6 +144,7 @@ def test_missing_controls_yield_documented_defaults_not_exceptions():
     assert spec.target.arch == ""
     assert spec.output.emit_repository is True
     assert spec.output.sign_bundle_index is False
+    assert spec.provenance.review_findings is False
     assert spec.mirror.layout == "separate"
     assert spec.mirror.disagreement_policy == "strict"
 

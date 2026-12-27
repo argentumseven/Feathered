@@ -280,8 +280,8 @@ def test_naming_follows_the_clock_when_no_build_is_running(application):
 
 #  Empty since 1.2.12. The build worker's one UI dependency was the trust
 #  review, and it is now an injection point: `_confirm_warnings` calls whatever
-#  `_trust_policy` the caller supplied, and only falls back to the interactive
-#  `_gui_trust_review` when nobody supplied one. With a policy injected -- as
+#  `_trust_policy` the caller supplied, and only reaches the interactive
+#  `_gui_trust_review` when the operator asked to be stopped. With a policy injected -- as
 #  the CLI and these tests do -- the whole build path is Tk-free.
 #
 #  This set is deliberately empty: with an injected policy, worker execution
@@ -411,18 +411,34 @@ def test_the_build_path_has_exactly_one_ui_dependency(tmp_path, monkeypatch):
 
 
 @requires_display
-def test_the_interactive_policy_is_still_the_default(application):
-    """Injection must not silently change what the GUI does.
-
-    An operator running a build with no policy supplied must still get the
-    Activity-log review, not a silent accept or decline.
-    """
+def test_trust_findings_do_not_interrupt_a_build_unless_asked_to(application):
+    """The build records findings and goes on; the pause is the operator's choice."""
     from feathered_app.application.results import ResultsMixin
 
-    asked = {}
-    application._gui_trust_review = lambda findings: asked.setdefault("findings", findings) or True
+    asked = []
+    application._gui_trust_review = lambda findings: asked.append(findings) or False
+    assert application.review_findings_var.get() is False
     assert ResultsMixin._confirm_warnings(application, ["unsigned index"]) is True
-    assert asked["findings"] == ["unsigned index"]
+    assert asked == []
+
+    application.review_findings_var.set(True)
+    assert ResultsMixin._confirm_warnings(application, ["unsigned index"]) is False
+    assert asked == [["unsigned index"]]
+
+
+@requires_display
+def test_the_choice_to_stop_is_frozen_with_the_rest_of_the_request(application):
+    """The worker reads the captured request, never the live checkbox."""
+    from feathered_app.application.results import ResultsMixin
+
+    application._gui_trust_review = lambda findings: False
+    application.review_findings_var.set(True)
+    application._snapshot_build_inputs()
+    try:
+        application.review_findings_var.set(False)
+        assert ResultsMixin._confirm_warnings(application, ["unsigned index"]) is False
+    finally:
+        application._release_build_inputs()
 
 
 @requires_display

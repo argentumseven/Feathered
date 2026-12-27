@@ -108,20 +108,26 @@ def resolve_transaction(resolve_once, requests, packages, architecture, options,
     return resolve_fixed_point(context, requests, packages)
 
 
+def native_argument(p, family):
+    """The exact spelling of one resolved package for its package manager."""
+    if family == "rpm":
+        argument = p.nevra
+    elif family == "deb":
+        argument = f"{p.name}:{p.arch}={p.version}"
+    else:
+        argument = f"{p.name}={p.version}"
+    if any(c in argument for c in "\r\n\0") or argument.startswith("-"):
+        raise RuntimeError("Unsafe resolved package identity in installer input")
+    return argument
+
+
 def installation_roots(result, family):
     """Only concrete resolved roots become native installation arguments."""
     rows = []
     for p in result.roots:
         if hasattr(result, "selected") and not any((q.nevra, q.repo.source_identity) == (p.nevra, p.repo.source_identity) for q in result.selected):
             raise RuntimeError(f"Resolved root {p.nevra} was excluded from the selected payload plan; rebuild its closure before generating an installer")
-        if family == "rpm":
-            argument = p.nevra
-        elif family == "deb":
-            argument = f"{p.name}:{p.arch}={p.version}"
-        else:
-            argument = f"{p.name}={p.version}"
-        if any(c in argument for c in "\r\n\0") or argument.startswith("-"):
-            raise RuntimeError("Unsafe resolved package identity in installer input")
+        argument = native_argument(p, family)
         if argument not in rows:
             rows.append(argument)
     return rows
@@ -140,8 +146,15 @@ BASELINE_INSTALLED_IDENTITY = "installed-identity"
 BASELINE_NATIVE_INTEGRITY_VERIFIED = "native-integrity-verified"
 
 
+def _pinned_names(result):
+    """Names the operator asked for at a specific version, not merely the newest."""
+    return {request.name for request in getattr(result, "root_contract", None) or ()
+            if getattr(request, "version", None)}
+
+
 def write_installation_contract(directory, result, family, metadata, omitted=()):
     directory = Path(directory)
+    pinned = _pinned_names(result)
     contract = {
         "schema": 2, "family": family,
         "captured_target": dict(getattr(getattr(result, "target_inventory", None), "metadata", {})),
@@ -152,7 +165,12 @@ def write_installation_contract(directory, result, family, metadata, omitted=())
         "target": {k: metadata.get(k, "") for k in ("distribution", "release", "arch",
                                                       "profile", "codename")},
         "roots": [{"name": p.name, "version": p.evr_text, "architecture": p.arch,
-                   "package_id": p.nevra, "source_identity": p.repo.source_identity} for p in result.roots],
+                   "package_id": p.nevra, "source_identity": p.repo.source_identity,
+                   # A pinned root must end up at exactly this version. Any other
+                   # is satisfied by this version or a newer one, so a target
+                   # that has moved on is not downgraded.
+                   "pinned": p.name in pinned, "argument": native_argument(p, family)}
+                  for p in result.roots],
         "native_arguments": installation_roots(result, family),
         # A differential bundle omits these because the target already reports
         # them installed. The receiver can confirm the recorded name, version

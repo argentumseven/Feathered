@@ -212,7 +212,7 @@ def test_emitted_encoder_produces_a_usable_file_url(tmp_path, path, expected):
 def test_apt_installer_refuses_an_unindexed_bundle_repository(tmp_path):
     """`apt-get update` exits 0 on a misparsed source, so a guard must follow it."""
     script = _script(tmp_path, "deb")
-    guard = script[script.index("sudo apt-get \"${APT_OPTS[@]}\" update"):]
+    guard = script[script.index("as_root apt-get \"${APT_OPTS[@]}\" update"):]
     assert "indextargets" in guard
     assert "exit 1" in guard
     assert guard.index("indextargets") < guard.index("--simulate")
@@ -237,20 +237,20 @@ def test_awkward_bundle_directory_still_produces_a_valid_script(tmp_path):
 # host without GNU bash.
 
 @pytest.mark.skipif(BASH is None, reason="GNU bash is required")
-@pytest.mark.parametrize("override,expected", [("", "1"), ("1", "0")])
-def test_rpm_installer_signature_override_is_the_only_switch(tmp_path, override, expected):
-    """gpgcheck defaults on; only FEATHERED_ALLOW_UNSIGNED=1 turns it off."""
+@pytest.mark.parametrize("requested,expected", [("", "0"), ("0", "0"), ("1", "1")])
+def test_rpm_signature_checking_follows_the_operator(tmp_path, requested, expected):
+    """gpgcheck is off by default; FEATHERED_REQUIRE_SIGNED=1 turns it on."""
     script = _script(tmp_path, "rpm")
-    start = script.index("GPGCHECK=1")
+    start = script.index('REQUIRE_SIGNED="')
     end = script.index("\nfi\n", start) + 4
-    env = dict(os.environ)
-    env.pop("FEATHERED_ALLOW_UNSIGNED", None)
-    if override:
-        env["FEATHERED_ALLOW_UNSIGNED"] = override
-    proc = subprocess.run([BASH, "-c", "set -euo pipefail\n" + script[start:end] + 'printf %s "$GPGCHECK"'],
+    env = {key: value for key, value in os.environ.items() if not key.startswith("FEATHERED_")}
+    if requested:
+        env["FEATHERED_REQUIRE_SIGNED"] = requested
+    proc = subprocess.run([BASH, "-c", "set -euo pipefail\nrpm() { printf ' 350d275d'; }\n"
+                           + script[start:end] + 'printf "=%s" "$GPGCHECK"'],
                           capture_output=True, text=True, env=env)
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout == expected
+    assert proc.stdout.endswith("=" + expected)
 
 
 @pytest.mark.skipif(BASH is None, reason="GNU bash is required")
@@ -258,18 +258,21 @@ def test_pacman_config_inherits_system_options_and_drops_system_repos(tmp_path):
     """The temporary pacman.conf keeps IgnorePkg/HoldPkg/NoUpgrade, not repos."""
     script = _script(tmp_path, "arch")
     start = script.index('TMP_CONF="$(mktemp)"')
-    end = script.index("# The builder includes")
+    end = script.index("# Synchronization and the upgrade")
     system = tmp_path / "pacman.conf"
     system.write_bytes(b"# header\n[options]\nHoldPkg = pacman glibc\nIgnorePkg = linux\n"
-                       b"NoUpgrade = etc/keep.conf\nArchitecture = auto\n\n"
+                       b"NoUpgrade = etc/keep.conf\nArchitecture = auto\nDownloadUser = alpm\n\n"
                        b"[core]\nInclude = /etc/pacman.d/mirrorlist\n")
     # A Windows path pasted raw into bash loses its backslashes; translate and quote.
     fragment = script[start:end].replace("/etc/pacman.conf", shlex.quote(_bash_path(system)))
-    proc = subprocess.run([BASH, "-c", "set -euo pipefail\nHERE_URL=/b\n" + fragment + 'cat "$TMP_CONF"'],
+    proc = subprocess.run([BASH, "-c", "set -euo pipefail\nHERE_URL=/b\nSIGLEVEL=Never\n"
+                           + fragment + 'cat "$TMP_CONF"'],
                           capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     conf = proc.stdout
     for line in ("IgnorePkg = linux", "HoldPkg = pacman glibc", "NoUpgrade = etc/keep.conf"):
         assert line in conf
     assert "[core]" not in conf and "mirrorlist" not in conf
+    # The unprivileged download user cannot enter a home folder or a private mount.
+    assert "DownloadUser" not in conf
     assert "[feathered]" in conf and "Server = file:///b/packages" in conf

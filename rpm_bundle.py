@@ -63,14 +63,14 @@ def write_vendor_key_manifest(metadata_dir: Path, entries) -> None:
     if not rows:
         return
     lines = ["Vendor signing keys required on the target", "",
-             "install-offline.sh enables gpgcheck and will refuse to run until these keys",
-             "are present in the target rpm keyring. Import them from the target",
-             "distribution's own material (for example /etc/pki/rpm-gpg) or another",
-             "trusted channel. Do not import a key carried by this bundle: it could only",
-             "vouch for the bundle that carried it.", ""]
+             "FEATHERED_REQUIRE_SIGNED=1 bash install-offline.sh checks every package",
+             "against these keys and stops if one is not in the target rpm keyring.",
+             "Import them from the target distribution's own material (for example",
+             "/etc/pki/rpm-gpg) or another trusted channel. Do not import a key carried",
+             "by this bundle: it could only vouch for the bundle that carried it.", ""]
     for key_id, (signer, repo) in sorted(rows.items()):
         short = "".join(c for c in key_id if c in "0123456789abcdefABCDEF")[-8:].lower()
-        lines.append(f"  key {key_id}  (rpm: gpg-pubkey-{short})")
+        lines.append(f"  key {key_id}  (rpm -q gpg-pubkey lists it ending in {short})")
         lines.append(f"    signer:     {signer or 'not reported by the verifier'}")
         lines.append(f"    repository: {repo}")
     (Path(metadata_dir) / "VENDOR-SIGNING-KEYS.txt").write_text(
@@ -417,14 +417,14 @@ def _write_bundle_body(result: ResolutionResult, output_dir: Path, final_dir: Pa
         roots = installation_roots(result, 'rpm')
         if roots:
             (metadata_dir / "REQUESTED-ROOTS.txt").write_text("\n".join(roots) + "\n", encoding="utf-8")
+            from installer import NO_INSTALLER_NOTE, write_installer
             if options.emit_repository:
-                from installer import write_installer
                 write_vendor_key_manifest(metadata_dir, prov_entries)
                 write_installer(output_dir, metadata_dir, result, options, 'rpm', metadata,
                                 provenance_entries=prov_entries)
             else:
                 (output_dir / "INSTALL-OFFLINE-NOTE.txt").write_text(
-                    "Enable local repository metadata to generate the offline installer.\n", encoding="utf-8")
+                    NO_INSTALLER_NOTE, encoding="utf-8")
     write_unified_mirror_records(output_dir, metadata_dir, options)
     if reporter.warnings:
         (metadata_dir / "trust-warnings.txt").write_text(

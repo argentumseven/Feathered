@@ -62,6 +62,20 @@ from feathered_app.repository_workflow import RepositoryWorkflowService
 from feathered_app.ui.option_marking import attach_option_marker
 from feathered_app.option_advisory import classify_package_version
 
+#  What the repository checkbox means depends on what is being built: only a
+#  bundle with a resolved dependency closure can carry an installer.
+_INDEX_FORMATS = "(repodata/ for RPM, dists/ for APT, .db for pacman)"
+EMIT_REPOSITORY_LABEL = "Include the offline installer (install-offline.sh) and repository metadata"
+EMIT_REPOSITORY_HINT = (
+    f"The installer installs from the repository metadata in the bundle {_INDEX_FORMATS}, which also "
+    "lets you serve or mount the bundle as a repository. Untick this only if you want the package "
+    "files alone and will install them yourself.")
+EMIT_METADATA_LABEL = f"Also generate repository metadata {_INDEX_FORMATS}"
+EMIT_METADATA_HINT = (
+    "Lets you serve or mount these files as a repository on the target. There is no offline installer "
+    "for this kind of output.")
+
+
 class PaneMixin(KubernetesWorkloadMixin):
     """Pane construction and view composition."""
 
@@ -1457,6 +1471,17 @@ class PaneMixin(KubernetesWorkloadMixin):
         self.prov_strategy_help_var = tk.StringVar(value="")
         ttk.Label(checksum, textvariable=self.prov_strategy_help_var, style="PanelHint.TLabel",
                   wraplength=690).pack(anchor="w", pady=(4, 0))
+        findings = ttk.Frame(checksum, style="Panel.TFrame")
+        findings.pack(fill="x", pady=(13, 0))
+        self.review_findings_var = tk.BooleanVar(value=False)
+        self.review_findings_row = self._image_checkbutton(
+            findings, self.review_findings_var,
+            "Stop before downloading if anything could not be verified")
+        self._panel_hint(
+            findings,
+            "Off: the build goes on, and anything unverified is listed in the log and saved with "
+            "the bundle. A checksum or signature that is wrong always stops the build.",
+            pady=(4, 0))
 
         evidence = self._card(pane, "Independent evidence sources (CONDITIONAL)", pady=(18, 0))
         self.prov_evidence_card = evidence
@@ -1721,19 +1746,16 @@ class PaneMixin(KubernetesWorkloadMixin):
                                "Requires a signing key on the Provenance & Keying step. Adds a final hashing "
                                "pass - seconds for a small bundle, longer for a large mirror.",
                          pady=(4, 14))
-        # Off by default. Repository metadata is the point of a mirror and an
-        # extra for a workload or exact-package bundle, whose deliverable is the
-        # package set plus install-offline.sh. _sync_output_capability_controls
-        # turns it on when mirror intent is selected and off again on the way
-        # back out, so doubling back to change the dropdown corrects it.
-        self.emit_repo_var = tk.BooleanVar(value=False)
+        # On by default. install-offline.sh installs from the repository index in
+        # the bundle, so without one there is no installer, only package files.
+        # _sync_output_capability_controls sets it again when the kind of output
+        # changes, because a package-only collection has no installer to offer.
+        self.emit_repo_var = tk.BooleanVar(value=True)
         self.emit_repo_row = self._image_checkbutton(
-            repo, self.emit_repo_var,
-            "Also generate repository metadata (repodata/ for RPM, dists/ for APT, .db for pacman)")
-        self._panel_hint(repo, "In addition to the package files and offline installer, Feathered "
-                               "can generate real repository metadata beside them, so the bundle "
-                               "can be served or mounted as a repository on the target instead of "
-                               "installed file-by-file.", pady=(4, 0))
+            repo, self.emit_repo_var, EMIT_REPOSITORY_LABEL)
+        self.emit_repo_hint_var = tk.StringVar(value=EMIT_REPOSITORY_HINT)
+        ttk.Label(repo, textvariable=self.emit_repo_hint_var, style="PanelHint.TLabel",
+                  wraplength=700, justify="left").pack(anchor="w", pady=(4, 0))
 
         diff = self._card(pane, "Differential bundle (optional)", pady=(18, 0))
         self._panel_hint(diff, "Select manifest.json from the installed bundle's rpms/, debs/, or packages/ "
@@ -1756,11 +1778,23 @@ class PaneMixin(KubernetesWorkloadMixin):
         if not self.__dict__.get("emit_repo_var"):
             return
         state = self._acquisition_state()
+        # The last *settled* kind of output. BLOCKED means "not enough chosen
+        # yet", which every workflow passes through repeatedly while the operator
+        # is still configuring; treating it as a change would make the checkbox
+        # flicker and discard a deliberate choice for no reason they could see.
         previous_capability = getattr(self, "_last_output_capability", None)
-        self._last_output_capability = state.capability
+        if state.capability is not AcquisitionCapability.BLOCKED:
+            self._last_output_capability = state.capability
         row = self.__dict__.get("emit_repo_row")
         setter = getattr(row, "_feather_set_enabled", None) if row is not None else None
         note = self.__dict__.get("output_capability_note")
+        has_installer = state.capability not in (
+            AcquisitionCapability.REPOSITORY_MIRROR, AcquisitionCapability.PACKAGE_ONLY)
+        relabel = getattr(row, "_feather_set_text", None) if row is not None else None
+        if callable(relabel):
+            relabel(EMIT_REPOSITORY_LABEL if has_installer else EMIT_METADATA_LABEL)
+        if self.__dict__.get("emit_repo_hint_var") is not None:
+            self.emit_repo_hint_var.set(EMIT_REPOSITORY_HINT if has_installer else EMIT_METADATA_HINT)
         if state.capability is AcquisitionCapability.REPOSITORY_MIRROR:
             # A mirror publication is independently consumable repository data,
             # not a flat package dump. Keep repository metadata mandatory so
@@ -1794,32 +1828,20 @@ class PaneMixin(KubernetesWorkloadMixin):
                     widget.configure(state="readonly" if widget is self.__dict__.get("baseline_entry") else "normal")
             if note is not None:
                 note.configure(text=(
-                    "Package-only acquisition cannot emit repository metadata or an offline transaction "
-                    "installer because dependency completeness was not derived."))
+                    "Package-only acquisition has no offline installer because dependency "
+                    "completeness was not derived. Repository metadata is optional."))
         else:
             # Dependency-closure acquisition: a workload or exact-package
-            # transaction. Repository metadata is optional here, so entering
-            # this capability from another one clears it rather than carrying a
-            # mirror's forced selection across. Guarded on the transition, so a
-            # deliberate tick survives navigating around within the same mode.
-            #
-            # BLOCKED is excluded on both sides. It means "not enough chosen
-            # yet", which every workflow passes through repeatedly while the
-            # operator is still configuring; resetting on it would make the
-            # checkbox flicker as selections are made and would discard a
-            # deliberate tick for no reason the operator could see.
-            settled = (state.capability is not AcquisitionCapability.BLOCKED
-                       and previous_capability is not AcquisitionCapability.BLOCKED)
-            if settled and previous_capability is not state.capability:
-                self.emit_repo_var.set(False)
+            # transaction, delivered with its installer. Coming back from a
+            # package-only collection turns that on again; a deliberate choice
+            # survives navigating around within the same kind of output.
+            if (previous_capability is not None
+                    and state.capability is not AcquisitionCapability.BLOCKED
+                    and previous_capability is not state.capability):
+                self.emit_repo_var.set(True)
             if callable(setter): setter(True)
             for widget in (self.__dict__.get("baseline_entry"),):
                 if widget is not None: widget.configure(state="readonly")
-            if note is not None:
-                note.configure(text=(
-                    "Repository metadata is optional for a workload or exact-package bundle: the "
-                    "deliverable is the package set plus install-offline.sh. Tick it to also serve "
-                    "or mount this bundle as a repository."))
             for widget in (self.__dict__.get("baseline_choose_btn"), self.__dict__.get("baseline_clear_btn")):
                 if widget is not None: widget.configure(state="normal")
             if note is not None: note.configure(text="")

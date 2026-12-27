@@ -1249,6 +1249,7 @@ class LayoutMixin:
             widget.bind("<Button-1>", toggle)
         variable.trace_add("write", paint)
         row._feather_set_enabled = set_enabled
+        row._feather_set_text = lambda value: label.configure(text="  " + value)
         # A tk.Frame has no -state, and _lock_operation_controls *unregisters*
         # any widget whose configure(state=...) raises rather than ignoring it.
         # Without this shim a registered drawn checkbox would silently drop out

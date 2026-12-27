@@ -54,11 +54,11 @@ def check(root: Path, workspace: Path, cli_only: bool) -> None:
     for name in ('DISPLAY', 'WAYLAND_DISPLAY', 'FEATHERED_PYTHON', 'PYTHONPATH'):
         env.pop(name, None)
     command = ['/bin/sh', str(root / 'run_cli.sh'), 'build', '--spec', 'saved request.json', '--quiet']
-    declined = subprocess.run(command, cwd=workspace, env=env, capture_output=True, text=True, timeout=60)
+    declined = subprocess.run(command + ['--stop-on-trust-findings'], cwd=workspace, env=env,
+                              capture_output=True, text=True, timeout=60)
     assert declined.returncode == 2, declined.stdout + declined.stderr
     assert not list((workspace / 'output bundles').rglob('*.deb'))
-    built = subprocess.run(command + ['--accept-trust-findings'], cwd=workspace, env=env,
-                           capture_output=True, text=True, timeout=60)
+    built = subprocess.run(command, cwd=workspace, env=env, capture_output=True, text=True, timeout=60)
     assert built.returncode == 0, built.stdout + built.stderr
     payload = next((workspace / 'output bundles').rglob('*.deb'))
     assert payload.read_bytes() == original.read_bytes()

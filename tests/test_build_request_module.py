@@ -277,7 +277,11 @@ def test_the_headless_frontier_is_where_it_is_recorded():
 # --------------------------------------------------------------------------
 
 def test_unsupplied_decisions_default_to_declining():
-    """A caller that forgets a policy must get a refused build, not a silent yes."""
+    """A caller that forgets a policy must get a refused build, not a silent yes.
+
+    Trust findings are the exception: they are recorded with the bundle and
+    stopping on them is a stricter policy the caller opts into.
+    """
     from feathered_app.build_services import BuildServices
 
     class Recorder:
@@ -287,7 +291,7 @@ def test_unsupplied_decisions_default_to_declining():
 
     services = BuildServices(reporter=Recorder())
 
-    assert services.trust_policy(["unsigned index"]) is False
+    assert services.trust_policy(["unsigned index"]) is True
     assert services.decision_policy("T", "proceed?") is False
     assert services.should_cancel() is False
     assert services.download_plan_sink(3, 128) is None
@@ -410,15 +414,15 @@ def test_the_headless_host_declines_what_nobody_answered():
     host = HeadlessHost(BuildSpec(), BuildServices(reporter=Recorder()))
 
     assert host._confirm_warnings([]) is True, "no findings needs no decision"
-    assert host._confirm_warnings(["unsigned index"]) is False
+    assert host._confirm_warnings(["unsigned index"]) is True, "findings are recorded, not enforced"
     assert host._confirm_conflicts(["a replaces b"]) is False
     host._publish_download_plan(3, 128)  # must not block on a consumer
 
     answered = []
     supplied = HeadlessHost(BuildSpec(), BuildServices(
         reporter=Recorder(),
-        trust_policy=lambda rows: answered.append(rows) or True))
-    assert supplied._confirm_warnings(["unsigned index"]) is True
+        trust_policy=lambda rows: answered.append(rows) or False))
+    assert supplied._confirm_warnings(["unsigned index"]) is False
     assert answered == [["unsigned index"]]
 
 

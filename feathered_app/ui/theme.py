@@ -398,10 +398,13 @@ class FeatheredActivityPulse(tk.Canvas):
                 self.itemconfigure(item, fill=colour)
             self._shown_state = "active"
 
+        # One Tcl call for the whole frame. While a worker thread parses package
+        # lists, every call into Tk waits its turn for the interpreter; moving
+        # the slices one call at a time (about 100 per frame) froze the window.
         travel = max(0.0, self._track_right - self._track_left - head_width)
         x = self._track_left + self._position(frame, travel)
-        self.coords(self._segment, x, cy - thickness - 0.55,
-                    x + head_width, cy + thickness + 0.55)
+        script = [f"{self._w} coords {self._segment} {x} {cy - thickness - 0.55} "
+                  f"{x + head_width} {cy + thickness + 0.55}"]
 
         # The tail samples the head's OWN PAST PATH rather than a straight line
         # behind it. One frame of travel is travel/12 pixels, so stepping back
@@ -412,7 +415,7 @@ class FeatheredActivityPulse(tk.Canvas):
         back_step = (self.SLICE_W / per_frame) if per_frame else 0.0
         for index, item in enumerate(self._slices):
             if back_step <= 0:
-                self.itemconfigure(item, state="hidden")
+                script.append(f"{self._w} itemconfigure {item} -state hidden")
                 continue
             past = self._track_left + self._position(frame - (index + 1) * back_step, travel)
             centre = past + head_width / 2.0
@@ -420,13 +423,14 @@ class FeatheredActivityPulse(tk.Canvas):
             right = min(centre + self.SLICE_W / 2.0, self._track_right)
             span = right - left
             if span <= 0.05:
-                self.itemconfigure(item, state="hidden")
+                script.append(f"{self._w} itemconfigure {item} -state hidden")
                 continue
             fraction = (index + 1) / float(self.SLICES)
             taper = max(0.30, thickness * (1.0 - fraction ** 1.18))
             width = max(1.0, (taper * 2.0) * max(0.35, min(1.0, span / self.SLICE_W)))
-            self.itemconfigure(item, state="normal", fill=self._fade[index], width=width)
-            self.coords(item, left, cy, right, cy)
+            script.append(f"{self._w} itemconfigure {item} -state normal -width {width}")
+            script.append(f"{self._w} coords {item} {left} {cy} {right} {cy}")
+        self.tk.eval("\n".join(script))
 
 
 class FeatheredMark(tk.Canvas):

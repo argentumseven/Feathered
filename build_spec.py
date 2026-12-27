@@ -224,6 +224,9 @@ class OutputSpec:
 class ProvenanceSpec:
     strategy: str = ""
     digest_policy: str = ""
+    # Stop before downloading when anything could not be verified. Off by
+    # default: findings are recorded with the bundle and the build goes on.
+    review_findings: bool = False
 
 
 @dataclass(frozen=True)
@@ -371,6 +374,7 @@ def capture(host) -> BuildSpec:
         provenance=ProvenanceSpec(
             strategy=_var(host, "prov_strategy_var"),
             digest_policy=_var(host, "prov_digest_var"),
+            review_findings=_flag(host, "review_findings_var", False),
         ),
     )
 
@@ -418,6 +422,7 @@ FIELD_TO_VARIABLE: Tuple[Tuple[str, str, str], ...] = (
     ("output", "sign_bundle_index", "sign_index_var"),
     ("provenance", "strategy", "prov_strategy_var"),
     ("provenance", "digest_policy", "prov_digest_var"),
+    ("provenance", "review_findings", "review_findings_var"),
 )
 
 
@@ -544,7 +549,7 @@ def captured_variable_names() -> Tuple[str, ...]:
         "vendor_signature_policy_var", "signing_key_var", "repo_tool_path_var",
         "out_var", "folder_scheme_var", "folder_label_var", "folder_stamp_var",
         "emit_repo_var", "sign_index_var",
-        "prov_strategy_var", "prov_digest_var",
+        "prov_strategy_var", "prov_digest_var", "review_findings_var",
     )
 
 

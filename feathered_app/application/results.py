@@ -3,6 +3,7 @@
 """
 
 from feathered_app.build_preparation import BuildPreparationMixin, prepare_job, DecisionDeclined
+from feathered_app.build_request import selected_output_option
 
 from feathered_app.context import (
     ACCENT,
@@ -599,27 +600,24 @@ class ResultsMixin(BuildPreparationMixin):
     def _confirm_warnings(self, warnings) -> bool:
         """Decide whether a build proceeds despite trust findings.
 
-        This is the build worker's only UI dependency, and it is deliberately an
-        injection point rather than a call into Tk. Whoever runs the build
-        supplies the policy: the GUI shows the findings in the Activity log and
-        waits for a person, `feathered_cli.py` declines unless
-        `--accept-trust-findings` was passed, and a test supplies a constant.
+        It does, unless someone asked to be stopped. The findings are already in
+        the activity log, stay in the review bar, and are written into the
+        bundle; "Stop before downloading if anything could not be verified"
+        on the Provenance page turns them into a question instead.
 
         Trust confirmation is a policy seam rather than a direct UI dependency,
-        allowing the same build path to run under the GUI, CLI, or tests.
+        so whoever runs the build can also inject the answer: a caller's policy
+        takes precedence over that setting.
         """
         findings = list(warnings)
         if not findings:
             return True
         policy = self.__dict__.get("_trust_policy")
-        if not callable(policy):
-            # Lightweight hosts in the contract tests supply neither a policy
-            # nor the interactive one; with nothing able to answer, the safe
-            # response to an unreviewed trust finding is to decline.
-            policy = getattr(self, "_gui_trust_review", None)
-        if not callable(policy):
-            return False
-        return bool(policy(findings))
+        if callable(policy):
+            return bool(policy(findings))
+        if not selected_output_option(self, "review_findings", "review_findings_var", flag=True):
+            return True
+        return bool(self._gui_trust_review(findings))
 
     def _gui_trust_review(self, warnings) -> bool:
         """The interactive policy: pause the build and ask, in the Activity log.

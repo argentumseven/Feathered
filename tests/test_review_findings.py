@@ -250,4 +250,4 @@ def test_missing_baseline_error_describes_identity_not_integrity():
                                        "package_id": "libexample-1.2.3-1.amd64",
                                        "assurance": "installed-identity"}]}
     with pytest.raises(RuntimeError, match="identity is not present exactly"):
-        receiver_preflight.validate(contract, {}, machine="x86_64")
+        receiver_preflight.validate(contract, {}, machine="x86_64", exact=True)

@@ -37,6 +37,7 @@ MAX_ARCH_RESOLUTION_STATES = core._positive_env_int(
     "FEATHERED_MAX_ARCH_RESOLUTION_STATES", 512)
 
 import provenance
+from collector_pause import collector_paused
 from core import (
     ArtifactVerification, BuildOptions, Cancelled, RepoSpec, Reporter,
     abandon_staging, commit_staging, load_baseline, make_executable, meta_str_list,
@@ -503,6 +504,7 @@ def _apply_evidence(primary: Sequence[ArchPackage], evidence: Sequence[ArchPacka
                  f"{missing:,} missing, {conflicts:,} digest conflict(s) deferred to selected-artifact verification")
 
 
+@collector_paused()
 def load_repository(repo: RepoSpec, arches: Set[str], reporter: Reporter) -> List[ArchPackage]:
     packages = _load_repository_once(repo, arches, reporter)
     strategy = repository_verification_strategy(repo)
@@ -1201,12 +1203,12 @@ def _write_bundle_body(result: ArchResolutionResult, output_dir: Path, final_dir
         roots = installation_roots(result, 'arch')
         if roots:
             (metadata_dir / "REQUESTED-ROOTS.txt").write_text("\n".join(roots) + "\n", encoding="utf-8")
+            from installer import NO_INSTALLER_NOTE, write_installer
             if options.emit_repository:
-                from installer import write_installer
                 write_installer(output_dir, metadata_dir, result, options, 'arch', metadata)
             else:
                 (output_dir / "INSTALL-OFFLINE-NOTE.txt").write_text(
-                    "Enable local repository metadata to generate the offline installer.\n", encoding="utf-8")
+                    NO_INSTALLER_NOTE, encoding="utf-8")
     if options.emit_repository:
         (output_dir / "USE-AS-REPOSITORY.txt").write_text(
             "This bundle contains a pacman repository in packages/.\n\n"

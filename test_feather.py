@@ -7079,7 +7079,7 @@ def test_1080_activity_indicator_is_low_cost_event_loop_driven_rail():
     tick = inspect.getsource(ActivityAnimation.tick)
     schedule = inspect.getsource(ActivityAnimation._schedule_next)
     assert "create_rectangle" in init
-    assert "self.coords(self._segment" in render
+    assert "coords {self._segment}" in render
     assert "delete(" not in render
     assert "create_oval" not in render
     assert "create_line" not in render

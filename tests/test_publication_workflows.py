@@ -110,7 +110,8 @@ def test_new_metadata_cannot_inherit_an_old_signature(tmp_path, monkeypatch, fam
         record = json.loads((output / "debs" / "provenance.json").read_text())["packages"][0]
         assert record["archive_signature_verified"] is False
         assert record["assurance"] != "archive-chain"
-        assert "FEATHERED_ALLOW_UNSIGNED" in (output / "install-offline.sh").read_text()
+        assert "signatures are required, but not every package" in (
+            output / "install-offline.sh").read_text()
 
 
 @pytest.mark.parametrize("family", ("rpm", "deb"))
