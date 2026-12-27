@@ -125,7 +125,8 @@ def selected_output_option(host: object, field: str, variable: str, *,
     stack is exhausted, so the symptom is a RecursionError rather than a
     legible AttributeError. A ``__dict__`` read cannot do that.
     """
-    section = {"signing_key": "sources", "baseline_path": "target"}.get(field, "output")
+    section = {"signing_key": "sources", "baseline_path": "target",
+               "review_findings": "provenance"}.get(field, "output")
     pinned = build_snapshot_value(host, section, field)
     if pinned is not None:
         return bool(pinned) if flag else str(pinned)

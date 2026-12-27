@@ -61,6 +61,7 @@ WINDOWS_SKIPS: dict[str, set[str]] = {
     "tests/test_build_worker_isolation.py": {"needs dpkg tooling to build the repository fixture"},
     "tests/test_kubernetes_workflows.py": {"native dpkg fixture tools required; enforced in Debian CI"},
     "tests/test_installer_paths.py": {"bash is required"},
+    "tests/test_installer_behaviour.py": {"GNU bash is required"},
     "tests/test_integration_gate.py": {"bash is required to parse Linux workflow steps"},
     "tests/test_source_manifest.py": {"this platform does not permit symlink creation"},
     "tests/test_security_review_fixes.py": {

@@ -142,6 +142,8 @@ Important boundaries:
 
 Feathered records provenance on independent axes instead of reducing trust to one "verified" flag.
 
+By default it verifies what it can, records what it could not in the bundle, and carries on. To review those findings before anything is downloaded, tick "Stop before downloading if anything could not be verified" in the Provenance & Keying step, or pass `--stop-on-trust-findings` to the CLI. A download that does not match its published checksum still fails the build.
+
 Depending on the source and policy, evidence can include:
 
 - repository metadata digest coverage;
@@ -293,6 +295,25 @@ Two environment variables tune this; neither needs to be set:
 | `FEATHERED_PAYLOAD_CACHE_DAYS` | `30` | Days without use before an entry expires. `0` means no age limit; the size limit still applies. |
 
 The folder is safe to delete at any time. A cache created by an earlier version is trimmed to these limits by the next build.
+
+## Installing a bundle on the target
+
+Copy the bundle folder to the target and run:
+
+```bash
+bash install-offline.sh
+```
+
+It can run from a home folder or a USB drive, as root or as a user with `sudo`. It checks the bundle's checksums, then asks the target's own package manager for the packages you requested. That package manager picks the dependencies from the bundle only, never from the network. Packages the target already has are left alone unless something in the request needs a newer one, a newer installed version is never downgraded, and running it again is harmless. If you chose a specific version while building, that exact version is installed.
+
+New bundles include the installer unless you untick it in the Output Directories step. Two switches change what it does; neither needs to be set:
+
+| Switch | Effect |
+| --- | --- |
+| `FEATHERED_REQUIRE_SIGNED=1` | Refuse packages whose signatures cannot be confirmed. RPM and pacman check each package against the keys already on the target. APT bundles are accepted only if every package was authenticated through a signed Release file while building. |
+| `FEATHERED_EXACT_PLAN=1` | Install every bundled package at its exact bundled version, not only what was requested and what that needs. Use it to make several identical machines match. A target with other versions installed may refuse. |
+
+For example: `FEATHERED_REQUIRE_SIGNED=1 bash install-offline.sh`. A bundle built with vendor signatures required, and confirmed for every package, checks them on the target as well; `FEATHERED_REQUIRE_SIGNED=0` turns that off.
 
 ## Bundle sealing and receiver verification
 

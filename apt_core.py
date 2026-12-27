@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 import core
 import repository_transport as _transport
+from collector_pause import collector_paused
 from core import (RepositoryWriterReporter, ArtifactVerification, BuildOptions, Cancelled, RepoSpec, RepoTrust, Reporter, _urlopen, fetch_bytes, hash_file,
                   load_baseline, meta_dict_list, redact_text,
                   redact_url,
@@ -1051,6 +1052,7 @@ def _load_repository_once(repo: RepoSpec, arches: Set[str], reporter: Reporter) 
     return packages
 
 
+@collector_paused()
 def load_repository(repo: RepoSpec, arches: Set[str], reporter: Reporter) -> List[DebPackage]:
     """Load one APT source and any metadata-only evidence peers."""
     packages = _load_repository_once(repo, arches, reporter)
@@ -1775,13 +1777,13 @@ def _write_bundle_body(result: DebResolutionResult, output_dir: Path, final_dir:
         roots = installation_roots(result, 'deb')
         if roots:
             (metadata_dir / "REQUESTED-ROOTS.txt").write_text("\n".join(roots) + "\n", encoding="utf-8")
+            from installer import NO_INSTALLER_NOTE, write_installer
             if options.emit_repository:
-                from installer import write_installer
                 write_installer(output_dir, metadata_dir, result, options, 'deb', metadata,
                                 provenance_entries=prov_entries)
             else:
                 (output_dir / "INSTALL-OFFLINE-NOTE.txt").write_text(
-                    "Enable local repository metadata to generate the offline installer.\n", encoding="utf-8")
+                    NO_INSTALLER_NOTE, encoding="utf-8")
     core_write_unified_mirror_records(output_dir, metadata_dir, options)
     if reporter.warnings:
         (metadata_dir / "trust-warnings.txt").write_text(

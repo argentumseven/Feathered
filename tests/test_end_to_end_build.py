@@ -408,13 +408,13 @@ def test_the_cli_builds_the_same_bundle_from_a_saved_spec(tmp_path, monkeypatch,
     assert feathered_cli.main(["build", "--spec", str(spec_file), "--dry-run"]) == 0
     assert not (tmp_path / "out").exists(), "a dry run must write nothing"
 
-    # Unattended runs decline trust findings rather than accepting them silently.
-    assert feathered_cli.main(["build", "--spec", str(spec_file), "--quiet"]) == 2
+    assert feathered_cli.main(
+        ["build", "--spec", str(spec_file), "--quiet", "--stop-on-trust-findings"]) == 2
     captured = capsys.readouterr()
     assert "TRUST:" in captured.err, "a declined run must say what it refused"
 
-    assert feathered_cli.main(
-        ["build", "--spec", str(spec_file), "--quiet", "--accept-trust-findings"]) == 0
+    # A request saved from an untouched window builds without further flags.
+    assert feathered_cli.main(["build", "--spec", str(spec_file), "--quiet"]) == 0
     bundles = [p for p in (tmp_path / "out").iterdir() if p.is_dir()
                and not p.name.startswith(".")]
     assert len(bundles) == 1

@@ -65,6 +65,10 @@ class App(
 
     def __init__(self, *, dependencies: ApplicationDependencyPorts | None = None):
         super().__init__()
+        # Package lists are read on a worker thread. By default Python lets that
+        # thread keep the interpreter for 5 ms each time the window wants it, and
+        # one redraw asks for it many times, so the window stalled for seconds.
+        _sys.setswitchinterval(min(_sys.getswitchinterval(), 0.0005))
         install_dark_titlebars(self, BG_HEADER, FG_TEXT)
         self._app_dependencies = dependencies if dependencies is not None else legacy_facade_ports
         messagebox.bind_root(self)

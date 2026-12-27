@@ -44,11 +44,11 @@ def test_terminal_contract_emits_once_and_retains_optional_path_shape(ok,status)
     assert events.empty()
 
 
-def test_missing_policies_still_decline_and_cancellation_uses_capability():
+def test_missing_policies_decline_choices_but_only_record_trust_findings():
     host=BuildServiceHost(BuildServices(core.Reporter()))
     feedback=bind_execution_feedback(host)
     assert not feedback.decide('title','body',wait_status='waiting')
-    assert not feedback.confirm_warnings(['warning'])
+    assert feedback.confirm_warnings(['warning'])
     assert not feedback.confirm_conflicts(['conflict'])
     host.request_cancel()
     with pytest.raises(core.Cancelled):feedback.reporter.check_cancel()

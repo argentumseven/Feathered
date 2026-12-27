@@ -73,7 +73,7 @@ def describe(spec: BuildSpec) -> str:
 
 
 def run_build(spec: BuildSpec, *, output: str = "", timeout: int = DEFAULT_TIMEOUT_S,
-              quiet: bool = False, accept_trust: bool = False,
+              quiet: bool = False, accept_trust: bool = False, stop_on_trust: bool = False,
               accept_conflicts: bool = False, accept_package_only: bool = False,
               existing_output: str = "cancel", existing_metadata: str = "cancel",
               runtime_inputs=None) -> int:
@@ -86,10 +86,14 @@ def run_build(spec: BuildSpec, *, output: str = "", timeout: int = DEFAULT_TIMEO
     if output:
         spec = replace(spec, output=replace(spec.output, directory=output))
 
+    # Findings are always printed and saved with the bundle. Stopping on them is
+    # a choice, made for one run by flag or for good in the saved request.
+    stop = stop_on_trust or (spec.provenance.review_findings and not accept_trust)
+
     def trust_policy(rows):
         for row in rows:
             print(f"TRUST: {redact_text(str(row))}", file=sys.stderr)
-        return accept_trust
+        return not stop
 
     def decision_policy(title, message):
         print(f"DECISION: {redact_text(str(message))}", file=sys.stderr)
@@ -134,9 +138,13 @@ def main(argv=None) -> int:
     build.add_argument("--accept-conflict-notices", action="store_true",
                        help="answer yes to mid-build conflict and waiver "
                             "questions; they are printed either way")
-    build.add_argument("--accept-trust-findings", action="store_true",
-                       help="proceed despite trust findings; they are printed and "
-                            "recorded in the bundle's provenance either way")
+    findings = build.add_mutually_exclusive_group()
+    findings.add_argument("--stop-on-trust-findings", action="store_true",
+                          help="exit 2 before downloading if anything could not be verified; "
+                               "findings are printed and recorded in the bundle either way")
+    findings.add_argument("--accept-trust-findings", action="store_true",
+                          help="continue despite trust findings; this is the default, and is only "
+                               "needed when the saved request asks to stop on them")
 
     build.add_argument("--accept-package-only", action="store_true",
                        help="accept a root-artifact-only workload when base sources are unavailable")
@@ -181,6 +189,7 @@ def main(argv=None) -> int:
                      accept_package_only=args.accept_package_only,
                      existing_output=args.existing_output, existing_metadata=args.existing_metadata, output=args.out, timeout=args.timeout, quiet=args.quiet,
                      accept_trust=args.accept_trust_findings,
+                     stop_on_trust=args.stop_on_trust_findings,
                      accept_conflicts=args.accept_conflict_notices)
 
 

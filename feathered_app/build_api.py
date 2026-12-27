@@ -17,7 +17,7 @@ from feathered_app.build_outcome import BuildOutcome, BuildStatus
 from feathered_app.build_preparation import DecisionDeclined, PreparationRejected, prepare_job
 from feathered_app.build_runner import BuildPlan, run
 from feathered_app.prepared_plan import PreparedPlan
-from feathered_app.build_services import BuildServices
+from feathered_app.build_services import BuildServices, _record_findings
 from feathered_app.headless_host import HeadlessHost
 from feathered_app.spec_replay import resolve_exact_packages
 from profiles import PROFILES
@@ -179,7 +179,9 @@ def execute_build(spec: BuildSpec, services: BuildServices,
         return accepted
 
     def trust(rows):
-        accepted = services.trust_policy(rows)
+        # With no policy supplied, the saved request says whether to stop.
+        accepted = (not spec.provenance.review_findings if services.trust_policy is _record_findings
+                    else services.trust_policy(rows))
         declined['value'] |= not bool(accepted)
         return accepted
 

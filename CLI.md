@@ -22,20 +22,27 @@ values, including an empty release; it does not infer a release from the build
 host or a repository suite such as `stable`. For non-Arch targets, build
 preparation rejects an empty release with exit code 5 before metadata/trust
 review. Select the target release before saving a request intended to build.
-A valid request with declined trust findings returns 2; accepting those findings
-allows the build to proceed. The wizard already requires a release before
-leaving the target stage.
+The wizard already requires a release before leaving the target stage.
 
 `--dry-run` describes saved settings without fetching or writing. It does not
 resolve package versions, validate inventories, or predict a publication plan.
 
 ## Explicit decisions
 
-Unanswered decisions decline. These choices are independent:
+Trust findings, such as metadata that is not signed, are reported, recorded in
+the bundle's provenance, and do not stop a build unless you ask for that:
+
+| Option | Effect |
+|---|---|
+| `--stop-on-trust-findings` | Stop with exit code 2, before downloading, if anything could not be verified. The wizard's "Stop before downloading" setting saves the same choice in the request. |
+| `--accept-trust-findings` | Go ahead for this run even if the saved request asks to stop. |
+
+Hard verification failures, such as a checksum mismatch, still fail the build.
+
+Every other unanswered decision declines. These choices are independent:
 
 | Option | Permission |
 |---|---|
-| `--accept-trust-findings` | Accept the reported metadata/trust findings; findings are retained in bundle provenance. Hard verification failures still fail. |
 | `--accept-conflict-notices` | Accept reported conflict notices and dependency waivers. This does not authorize incomplete unresolved roots. |
 | `--accept-package-only` | Accept a workload's explicitly derived root-artifact-only capability. It does not claim dependency closure. |
 | `--existing-output sibling` | Publish beside an occupied destination. Mirrors always need a fresh sibling. |
@@ -43,8 +50,8 @@ Unanswered decisions decline. These choices are independent:
 | `--existing-metadata regenerate` | Regenerate metadata over old and new payloads during additive publication. |
 | `--existing-metadata keep` | Keep the existing repository metadata, which will not index newly added payloads. |
 
-Existing-output and existing-metadata policies default to `cancel`. Trust and
-conflict consent do not authorize output reuse. For example:
+Existing-output and existing-metadata policies default to `cancel`. Conflict
+consent does not authorize output reuse. For example:
 
 ```bash
 python feathered_cli.py build --spec build.json --existing-output sibling

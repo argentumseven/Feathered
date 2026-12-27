@@ -97,11 +97,28 @@ def test_missing_pin_is_rejected_before_publication(local_repository,tmp_path):
     assert not (tmp_path/'out').exists()
 
 
-def test_unsigned_metadata_requires_trust_consent(local_repository,tmp_path):
+def test_unsigned_metadata_is_reported_and_recorded_without_stopping(local_repository,tmp_path):
     result=invoke(tmp_path,spec_for(local_repository,tmp_path/'out','workload'))
+    assert result.returncode==0,result.stderr
+    assert 'TRUST:' in result.stderr
+    assert list((tmp_path/'out').rglob('*.deb'))
+    assert next((tmp_path/'out').rglob('provenance.json')).is_file()
+
+
+def test_stopping_on_trust_findings_is_a_choice(local_repository,tmp_path):
+    spec=spec_for(local_repository,tmp_path/'out','workload')
+    result=invoke(tmp_path,spec,'--stop-on-trust-findings')
     assert result.returncode==2,result.stderr
     assert 'TRUST:' in result.stderr
     assert not list((tmp_path/'out').rglob('*.deb'))
+    # The same choice saved with the request, as the window's checkbox does.
+    spec=BuildSpec.from_json(spec.to_json().replace('"review_findings": false','"review_findings": true'))
+    assert spec.provenance.review_findings is True
+    assert invoke(tmp_path,spec).returncode==2
+    assert not list((tmp_path/'out').rglob('*.deb'))
+    # One run can go ahead without editing the saved request.
+    result=invoke(tmp_path,spec,'--accept-trust-findings')
+    assert result.returncode==0,result.stderr
 
 
 @pytest.mark.parametrize('mode',['exact','workload'])
@@ -198,8 +215,8 @@ def test_captured_draft_is_invalid_until_release_is_selected(local_repository, t
     host.release_var = SimpleNamespace(get=lambda: '12')
     ready = BuildSpec.from_json(capture(host).to_json())
     assert ready.target.release == '12'
-    assert run_build(ready, quiet=True) == 2
+    assert run_build(ready, quiet=True, stop_on_trust=True) == 2
     assert 'TRUST:' in capsys.readouterr().err
     assert not list((tmp_path / 'out').rglob('*.deb'))
-    assert run_build(ready, quiet=True, accept_trust=True) == 0
+    assert run_build(ready, quiet=True) == 0
     assert list((tmp_path / 'out').rglob('podman_1.1_amd64.deb'))

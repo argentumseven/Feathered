@@ -65,23 +65,22 @@ def _arch_bundle(root: Path) -> Path:
     return out
 
 
-# ---- RPM installer: target-side signature enforcement is on by default -------
+# ---- RPM installer: one switch controls target-side signature checking -------
 
-def test_rpm_installer_enforces_gpgcheck_without_build_side_keyring(tmp_path):
+def test_rpm_installer_checks_signatures_through_one_switch(tmp_path):
+    """Off unless asked for, and never hardcoded in the repository definition."""
     script = (_rpm_bundle(tmp_path) / "install-offline.sh").read_text(encoding="utf-8")
-    assert "GPGCHECK=1" in script
-    assert "gpgcheck=$GPGCHECK" in script
+    assert 'REQUIRE_SIGNED="${FEATHERED_REQUIRE_SIGNED:-0}"' in script
+    assert "gpgcheck=$GPGCHECK" in script and "localpkg_gpgcheck=$GPGCHECK" in script
     assert "\ngpgcheck=0" not in script and "\nlocalpkg_gpgcheck=0" not in script
-    # The override still exists, and is the only way to turn checking off.
-    assert '[ "${FEATHERED_ALLOW_UNSIGNED:-0}" = 1 ]' in script
 
 
-# ---- APT installer: unverified archive chains are gated like RPM/pacman ------
+# ---- APT installer: unverified archive chains can be gated like RPM/pacman ---
 
-def test_apt_installer_gates_an_unauthenticated_release_chain(tmp_path):
+def test_apt_installer_can_gate_an_unauthenticated_release_chain(tmp_path):
     script = (_deb_bundle(tmp_path) / "install-offline.sh").read_text(encoding="utf-8")
-    gate = script.index('if [ "${FEATHERED_ALLOW_UNSIGNED:-0}" != 1 ]')
-    assert gate < script.index("sudo apt-get")
+    gate = script.index('if [ "$REQUIRE_SIGNED" = 1 ]')
+    assert gate < script.index("as_root apt-get")
 
 
 def test_deb_chain_verification_requires_evidence():

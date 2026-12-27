@@ -114,20 +114,20 @@ def test_optional_roots_and_exact_contract_reach_published_installer(tmp_path, v
     contract=json.loads((out/'debs/INSTALLATION-CONTRACT.json').read_text())
     assert contract['roots'][0]['source_identity']==package.repo.source_identity
     script=(out/'install-offline.sh').read_text()
-    assert script.index('gpgv --keyring') < script.index('receiver-preflight.py') < script.index('sudo apt-get')
+    assert script.index('gpgv --keyring') < script.index('receiver-preflight.py') < script.index('as_root apt-get')
     assert '--simulate --no-remove' in script
 
 
-def test_receiver_baseline_and_post_install_are_exact():
+def test_exact_plan_baseline_and_post_install_are_exact():
     from receiver_preflight import validate
     package={'name':'app','version':'2','architecture':'amd64','package_id':'app_2_amd64'}
     contract={'family':'deb','target':{'arch':'amd64'},'baseline_required':[package],'selected':[package]}
-    validate(contract,{('app','amd64'):'2'},machine='x86_64')
+    validate(contract,{('app','amd64'):'2'},machine='x86_64',exact=True)
     for actual in [{}, {('app','amd64'):'1'}, {('app','arm64'):'2'}]:
         with pytest.raises(RuntimeError):
-            validate(contract,actual,machine='x86_64')
+            validate(contract,actual,machine='x86_64',exact=True)
         with pytest.raises(RuntimeError):
-            validate(contract,actual,post=True,machine='x86_64')
+            validate(contract,actual,post=True,machine='x86_64',exact=True)
 
 
 def test_full_arch_upgrade_changes_with_target_inventory():

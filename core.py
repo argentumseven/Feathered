@@ -35,6 +35,7 @@ import rpm_repository_writer as _rpm_repository_writer
 import rpm_resolution as _rpm_resolution
 import rpm_target_inventory as _rpm_target_inventory
 
+from collector_pause import collector_paused
 from core_models import (
     ArtifactVerification,
     BuildOptions,
@@ -400,6 +401,7 @@ def _load_repository_once(
     )
 
 
+@collector_paused()
 def load_repository(
     repo: RepoSpec,
     arches: Set[str],

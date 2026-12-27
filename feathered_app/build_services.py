@@ -32,8 +32,13 @@ def _decline(_title: str, _message: str) -> bool:
     return False
 
 
-def _decline_findings(_findings: Sequence[str]) -> bool:
-    return False
+def _record_findings(_findings: Sequence[str]) -> bool:
+    """Continue: the reporter has logged them and the bundle records them.
+
+    Stopping on a finding is a stricter policy that the caller opts into. It is
+    not a question about completeness or existing files, which still decline.
+    """
+    return True
 
 
 def _ignore_plan(_count: int, _expected_bytes: int) -> None:
@@ -57,9 +62,13 @@ class BuildServices:
     #  not a build anyone can support afterwards.
     reporter: Reporter
 
+    #  Whether to go on when something could not be verified. Defaults to going
+    #  on with the findings recorded; supply a policy to stop instead. Hard
+    #  verification failures raise and never reach this.
+    trust_policy: Callable[[Sequence[str]], bool] = _record_findings
+
     #  Mid-build decisions. Each defaults to declining, so a caller that forgets
     #  one gets a refused build rather than an unreviewed acceptance.
-    trust_policy: Callable[[Sequence[str]], bool] = _decline_findings
     decision_policy: Callable[[str, str], bool] = _decline
 
     #  Where the planned transfer total goes. The GUI hands it to the event
@@ -89,8 +98,8 @@ class BuildServices:
         """Gather the seams an ``App`` (or any host) has installed.
 
         Reads only ``__dict__``, so a partially constructed host or a plain
-        object works. Anything absent falls back to the declining default and is
-        listed in ``unsupplied``.
+        object works. Anything absent falls back to its default and is listed in
+        ``unsupplied``.
         """
         supplied = {}
         missing = []
@@ -112,6 +121,10 @@ class BuildServices:
         """One line a run can log before it starts."""
         if not self.unsupplied:
             return "Build services: all decision points supplied by the caller."
-        return ("Build services: no caller policy for "
-                + ", ".join(self.unsupplied)
-                + " - those decisions will be declined.")
+        declined = [name for name in self.unsupplied if name != "_trust_policy"]
+        parts = []
+        if declined:
+            parts.append(f"no caller policy for {', '.join(declined)} - those decisions will be declined.")
+        if len(declined) != len(self.unsupplied):
+            parts.append("trust findings will be recorded without stopping the build.")
+        return "Build services: " + " ".join(parts)

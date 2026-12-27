@@ -167,6 +167,7 @@ def test_confirm_warnings_returns_once_the_dialog_is_closed(application):
     from feathered_app.application.results import ResultsMixin
 
     application.after = lambda _delay, callback=None, *a: (callback and callback())
+    application.review_findings_var.set(True)  # the review is the operator's choice
 
     closed = {}
     real_show_details = application.show_details
@@ -193,6 +194,7 @@ def test_confirm_warnings_returns_even_if_the_dialog_cannot_open(application):
     from feathered_app.application.results import ResultsMixin
 
     application.after = lambda _delay, callback=None, *a: (callback and callback())
+    application.review_findings_var.set(True)
 
     def explode(**_kwargs):
         stuck = tk.Toplevel(application)
