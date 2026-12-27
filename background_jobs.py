@@ -5,12 +5,41 @@ queries whose obsolete results can safely be ignored by the UI.
 """
 from __future__ import annotations
 
+import atexit
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from threading import Event, RLock, Thread
 from typing import Callable, Generic, Iterator, TypeVar
+from weakref import WeakKeyDictionary
 
 T = TypeVar('T')
+
+EXIT_WAIT_SECONDS = 2.0
+_exit_threads: WeakKeyDictionary[Thread, Event] = WeakKeyDictionary()
+
+
+def stop_before_exit(thread: Thread, cancel: Event) -> None:
+    """Have process exit cancel this started daemon thread and wait briefly for it.
+
+    Python abandons daemon threads at exit, but one that is inside OpenSSL keeps
+    running while the C runtime frees OpenSSL's tables, which can crash the
+    process. The wait is bounded, so a dead network cannot keep the process
+    alive: a thread that is only waiting on a socket is safe to abandon.
+    """
+    _exit_threads[thread] = cancel
+
+
+def _stop_threads_at_exit() -> None:
+    threads = list(_exit_threads.items())
+    for _, cancel in threads:
+        cancel.set()
+    deadline = time.monotonic() + EXIT_WAIT_SECONDS
+    for thread, _ in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+
+
+atexit.register(_stop_threads_at_exit)
 
 
 @dataclass(frozen=True)
@@ -116,7 +145,9 @@ class BackgroundJobs(Generic[T]):
             key = (job.operation, job.generation)
             self._active[key] = job
             try:
-                Thread(target=self._run, args=(job,), daemon=True).start()
+                thread = Thread(target=self._run, args=(job,), daemon=True)
+                thread.start()
+                stop_before_exit(thread, job.cancel)
             except Exception as exc:
                 del self._active[key]
                 self._deliver(JobCompletion(job.operation, job.generation,

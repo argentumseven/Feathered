@@ -7,6 +7,7 @@ import shutil
 from release_seed import RELEASE_SEEDS
 
 from acquisition_model import AcquisitionCapability
+from background_jobs import stop_before_exit
 from feathered_app.context import (
     ACCENT_DIM,
     APP_TITLE,
@@ -325,10 +326,12 @@ class DiscoveryMixin:
         self._auto_release_refresh_inflight = True
         profile_key = profile.key
         inflight.add(profile_key)
+        # Set when the window closes; the lookup stops before its next request.
+        cancel = self.__dict__.setdefault("_auto_release_refresh_cancel", threading.Event())
 
         def work():
             try:
-                rep = Reporter()
+                rep = Reporter(cancel_event=cancel)
                 codenames = {}
                 source = ""
                 prerelease = set()
@@ -368,7 +371,9 @@ class DiscoveryMixin:
             finally:
                 self.events.put(("auto_release_finished", profile_key))
 
-        threading.Thread(target=work, daemon=True).start()
+        thread = threading.Thread(target=work, daemon=True)
+        thread.start()
+        stop_before_exit(thread, cancel)
 
     def detect_versions(self, interactive: bool = True):
         """Refresh the release list and confirm each entry actually resolves.

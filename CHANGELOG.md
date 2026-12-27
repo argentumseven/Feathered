@@ -22,6 +22,7 @@
   - A rule with extra parentheses, such as `((linux-firmware >= 20250521) if linux-firmware)`, is read correctly.
 - Bundles with the DNS server `bind` build on Enterprise Linux 9, and with `bind9.16` on release 8. Their dependency rules of the form `((A and B) if C)`, and plain `(A and B)` rules, were reported as unsupported.
 - Choosing an ISO on Windows no longer fails now and then with "no drive letter returned". Windows assigns the letter shortly after mounting, so Feathered now waits up to 15 seconds for it. If there still is none, the message says that the image is mounted and what to do.
+- Feathered no longer crashes now and then while closing. Quitting during an online lookup or a build could end the process with a segmentation fault. It now stops that work when the window closes and waits up to two seconds for it.
 - The window no longer freezes while package lists are read. In a test with Ubuntu 24.04 and Docker the longest pause fell from 7 seconds to half a second, and with Rocky Linux 9 thirty pauses became one.
 - The APT installer works from a home folder or a USB drive that only one user can open. APT read the bundle as its own unprivileged user and failed with "Permission denied". The same is fixed for pacman's download user.
 - The RPM installer no longer reports failure after a successful install when run through `sudo` by a normal user.
