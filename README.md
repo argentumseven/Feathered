@@ -1,6 +1,6 @@
 <img width="2172" height="724" alt="473458245872458" src="https://github.com/user-attachments/assets/b3b9d422-2540-471e-9814-e636100a0a4b" />
 
-# Feathered 1.4.1
+# Feathered 1.5.0
 
 Feathered downloads Linux workloads, individual packages, and complete repositories for use offline. Choose what to collect, select the sources, and build a bundle. Archive keyrings, independent evidence, vendor signature requirements, and bundle signing are optional.
 
@@ -30,7 +30,7 @@ Workload mode offers dependency-complete acquisition and an explicit **Workload 
 
 ## How it works, step by step
 
-<!-- The screenshots live in docs/images of commit 43d15578f7d4, not in the
+<!-- The screenshots live in docs/images of commit 4fb98fed3052, not in the
      current tree, so that release source archives stay free of them. To replace one,
      commit the new file, remove it in the next commit, and link to the first commit. -->
 
@@ -38,36 +38,36 @@ This example puts Docker Engine on an Ubuntu 24.04 server that has no network. T
 
 **1. Linux Distribution.** Choose the distribution, release and architecture of the offline machine.
 
-![Step 1: Ubuntu 24.04 on amd64 is selected as the target](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/1-distribution.png)
+![Step 1: Ubuntu 24.04 on amd64 is selected as the target](https://raw.githubusercontent.com/argentumseven/Feathered/4fb98fed30528fb1a7dae1ab968383137f84dcb6/docs/images/1-distribution.png)
 
 **2. Content.** Choose what to collect. A workload preset knows which packages belong together.
 
-![Step 2: the Docker Engine workload preset is selected, with its dependencies](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/2-content.png)
+![Step 2: the Docker Engine workload preset is selected, with its dependencies](https://raw.githubusercontent.com/argentumseven/Feathered/4fb98fed30528fb1a7dae1ab968383137f84dcb6/docs/images/2-content.png)
 
 **3. Repositories.** The matching package sources are already filled in. Change them, or add your own mirrors, if you need to.
 
-![Step 3: the Ubuntu repositories that will be used are listed](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/3-repositories.png)
+![Step 3: the Ubuntu repositories that will be used are listed](https://raw.githubusercontent.com/argentumseven/Feathered/4fb98fed30528fb1a7dae1ab968383137f84dcb6/docs/images/3-repositories.png)
 
 **4. Provenance & Keying.** Optional. Feathered checks what the sources publish and continues. Add keyrings or stricter rules here if you want them.
 
 <details>
 <summary>Show step 4</summary>
 
-![Step 4: the enabled package sources and the optional verification settings](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/4-provenance.png)
+![Step 4: the enabled package sources and the optional verification settings](https://raw.githubusercontent.com/argentumseven/Feathered/4fb98fed30528fb1a7dae1ab968383137f84dcb6/docs/images/4-provenance.png)
 
 </details>
 
 **5. Output Directories.** Choose where the bundle is written and how its folder is named.
 
-![Step 5: the output folder and the name of the bundle folder](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/5-output.png)
+![Step 5: the output folder and the name of the bundle folder](https://raw.githubusercontent.com/argentumseven/Feathered/4fb98fed30528fb1a7dae1ab968383137f84dcb6/docs/images/5-output.png)
 
 **6. Review & build.** **Analyze dependency closure** shows every package, its source, why it is needed, and the total size, before any package is downloaded.
 
-![Step 6 after analysis: 34 packages, 85.9 MB, with the reason for each package](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/6-review.png)
+![Step 6 after analysis: 34 packages, 85.9 MB, with the reason for each package](https://raw.githubusercontent.com/argentumseven/Feathered/4fb98fed30528fb1a7dae1ab968383137f84dcb6/docs/images/6-review.png)
 
 **Build offline bundle** downloads the packages and writes the bundle.
 
-![Step 6 during the build: packages are downloaded one after another with progress shown](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/7-build.png)
+![Step 6 during the build: packages are downloaded one after another with progress shown](https://raw.githubusercontent.com/argentumseven/Feathered/4fb98fed30528fb1a7dae1ab968383137f84dcb6/docs/images/7-build.png)
 
 **Install.** Copy the bundle folder to the offline machine, for example on a USB drive, and run its installer. This is shortened output from an Ubuntu 24.04 container without network access:
 
@@ -92,17 +92,17 @@ See [Installing a bundle on the target](#installing-a-bundle-on-the-target) for 
 
 Set the mode in step 2 to **Choose packages**. Step 3 then lets you search the repositories and pick packages at specific versions. Dependencies are still added for you.
 
-![Step 3 in package mode: search results for nginx, with tmux and haproxy already picked](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/choose-packages.png)
+![Step 3 in package mode: search results for nginx, with tmux and haproxy already picked](https://raw.githubusercontent.com/argentumseven/Feathered/4fb98fed30528fb1a7dae1ab968383137f84dcb6/docs/images/choose-packages.png)
 
 ### Mirroring entire repositories
 
 Set the mode in step 2 to **Entire repository (mirror)**, then tick the repositories to copy in step 3.
 
-![Step 3 in mirror mode: three Debian repositories are ticked for mirroring](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/mirror-repositories.png)
+![Step 3 in mirror mode: three Debian repositories are ticked for mirroring](https://raw.githubusercontent.com/argentumseven/Feathered/4fb98fed30528fb1a7dae1ab968383137f84dcb6/docs/images/mirror-repositories.png)
 
 In step 6, **Inventory** shows the number of packages and the total size before you start the mirror. Here, that is 72,506 packages and 136.4 GB.
 
-![Step 6 in mirror mode: 72,506 package records and 136.4 GB across three mirrors](https://raw.githubusercontent.com/argentumseven/Feathered/43d15578f7d473a187c20d546705235fe6cb08e9/docs/images/mirror-review.png)
+![Step 6 in mirror mode: 72,506 package records and 136.4 GB across three mirrors](https://raw.githubusercontent.com/argentumseven/Feathered/4fb98fed30528fb1a7dae1ab968383137f84dcb6/docs/images/mirror-review.png)
 
 ## Default workflow
 
@@ -292,7 +292,7 @@ For Kubernetes-specific behavior, see [KUBERNETES.md](KUBERNETES.md).
 
 1. Extract the complete release archive into a normal directory. Do not run it from the ZIP preview.
 2. Install Python 3 with Tk support.
-3. Double-click `run_gui.bat` from the extracted `Feathered_1.4.1` directory.
+3. Double-click `run_gui.bat` from the extracted `Feathered_1.5.0` directory.
 
 When dependencies are missing, the launcher installs them from `requirements-runtime.lock` with hash verification and binary wheels only. `requirements.txt` remains the direct dependency specification. The complete `feathered_app` package must remain beside the launcher and top-level source files.
 

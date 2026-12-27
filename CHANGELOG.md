@@ -1,4 +1,4 @@
-# Unreleased
+# 1.5.0 - 2026-12-27
 
 ## Changed
 
@@ -6,6 +6,8 @@
 - New bundles include the offline installer by default. It depended on "Also generate repository metadata", which was off, so a default build had packages but no installer. The option now says what it controls.
 - Security checks are opt-in. A build records what it could not verify and continues; tick "Stop before downloading if anything could not be verified", or pass `--stop-on-trust-findings`, to stop instead. `install-offline.sh` no longer refuses unsigned packages unless `FEATHERED_REQUIRE_SIGNED=1` is set, or the bundle was built with vendor signatures required and confirmed for every package. `FEATHERED_ALLOW_UNSIGNED=1` still works for such bundles. Checksums are always verified.
 - A differential bundle no longer refuses a target whose copies of omitted dependencies differ from the baseline. It says so and leaves the decision to the package manager. A requested package that the bundle left out must still be installed.
+- Presets are no longer offered where the distribution does not have their packages: OpenJDK 17 on CentOS Stream 10, Rocky Linux 10, AlmaLinux 10, Fedora 44 and 45, Debian 13 and Devuan 6, and Buildah and Skopeo on Artix. Feathered does not substitute another Java version.
+- VKS node bundles can record the VKS platform release, the vendor's Kubernetes release and the image builder generation. Packages are pinned to an existing node only when its inventory is loaded, and the Image Baker handoff is now plain notes instead of a file that looked ready to run.
 
 ## Fixed
 
@@ -20,6 +22,10 @@
 - The Cockpit and Storage presets build on Enterprise Linux 10, as does any bundle that includes a kernel on release 8, 9 or 10. RPM packages can carry rules such as "if `sdubby` is installed, it must be newer than 1.0-3". Without a captured inventory, Feathered adds the package such a rule asks for, but it also failed when no source had that package:
   - A rule no longer blocks the bundle when no enabled source has the package it is about. It still does when a source offers that package, or when the bundle or the captured target contains it.
   - A rule with extra parentheses, such as `((linux-firmware >= 20250521) if linux-firmware)`, is read correctly.
+- AlmaLinux 10.2 can be used as a source. Its package list was over the size limit.
+- An RPM package that provides a name without a version satisfies a requirement for any version of that name, as RPM itself decides. Bundles with `lvm2` on Fedora failed because of this.
+- On CentOS Stream, BaseOS and AppStream have the same priority. AppStream packages could be replaced by older BaseOS ones, whose exact dependencies then conflicted.
+- APT sources that list architecture-independent packages separately, such as Devuan, are read completely.
 - Bundles with the DNS server `bind` build on Enterprise Linux 9, and with `bind9.16` on release 8. Their dependency rules of the form `((A and B) if C)`, and plain `(A and B)` rules, were reported as unsupported.
 - Choosing an ISO on Windows no longer fails now and then with "no drive letter returned". Windows assigns the letter shortly after mounting, so Feathered now waits up to 15 seconds for it. If there still is none, the message says that the image is mounted and what to do.
 - Feathered no longer crashes now and then while closing. Quitting during an online lookup or a build could end the process with a segmentation fault. It now stops that work when the window closes and waits up to two seconds for it.
