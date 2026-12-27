@@ -24,6 +24,25 @@ from feathered_app.context import (
 from feathered_app.ui.theme import messagebox
 
 
+# The path is passed as data on stdin and read into a variable, never
+# interpolated into the script text. A filename containing a quote, $(), a
+# backtick or a semicolon would otherwise have been executed as PowerShell.
+# Without double quotes the text needs no escaping on the command line.
+# Windows assigns the drive letter after Mount-DiskImage has returned, so ask
+# until there is one.
+MOUNT_SCRIPT = """$ErrorActionPreference = 'Stop'
+$p = [Console]::In.ReadLine()
+Mount-DiskImage -ImagePath $p | Out-Null
+$deadline = (Get-Date).AddSeconds(15)
+do {
+    $letter = [string](Get-DiskImage -ImagePath $p | Get-Volume -ErrorAction SilentlyContinue).DriveLetter
+    if ($letter -match '^[A-Za-z]$') { $letter; exit 0 }
+    Start-Sleep -Milliseconds 250
+} while ((Get-Date) -lt $deadline)
+exit 0
+"""
+
+
 class MediaMixin:
     """Source-status evaluation and removable/local media handling."""
 
@@ -218,26 +237,24 @@ Choose the archive root: the directory directly above dists/.
                 f"    sudo mount -o loop,ro '{image}' /mnt/media")
             return None
         try:
-            # The path is passed as data on stdin and read into a variable,
-            # never interpolated into the script text. A filename containing a
-            # quote, $(), a backtick or a semicolon would otherwise have been
-            # executed as PowerShell.
-            script = ("$ErrorActionPreference='Stop';"
-                      "$p = [Console]::In.ReadLine();"
-                      "$i = Mount-DiskImage -ImagePath $p -PassThru;"
-                      "($i | Get-Volume).DriveLetter")
-            out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", MOUNT_SCRIPT],
                                  input=str(image) + "\n",
                                  capture_output=True, text=True, timeout=120)
-            letter = (out.stdout or "").strip().splitlines()[-1].strip() if out.stdout.strip() else ""
-            if out.returncode != 0 or not letter:
-                raise RuntimeError((out.stderr or "no drive letter returned").strip())
+            if out.returncode != 0:
+                raise RuntimeError(out.stderr.strip() or f"PowerShell stopped with status {out.returncode}")
         except Exception as exc:
             messagebox.showerror(
                 APP_TITLE,
                 f"Could not mount {image.name} automatically:\n\n{exc}\n\n"
                 "Mount it manually (right-click the .iso and choose Mount), then re-run this "
                 "step and select the resulting drive.")
+            return None
+        letter = out.stdout.strip()
+        if not letter:
+            messagebox.showerror(
+                APP_TITLE,
+                f"Windows mounted {image.name} but gave it no drive letter.\n\n"
+                "Give it one in Disk Management, then re-run this step and select that drive.")
             return None
         root = Path(f"{letter}:\\")
         self._log(f"Mounted {image.name} at {root}. Remember to eject it when the build finishes.")

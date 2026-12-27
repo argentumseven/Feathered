@@ -467,6 +467,30 @@ def _simple_requirement_from_text(text: str, kind: str = "requires") -> Optional
     return Requirement(name=name, flags=flags, epoch=epoch, version=version, release=release, kind=kind)
 
 
+def split_rich_and(req: Requirement) -> List[Requirement]:
+    """Rewrite `(A and B)` and `((A and B) if C)` as one requirement per operand.
+
+    Each form holds exactly when every operand holds under the same condition, so
+    `(A if C)` and `(B if C)` say the same in terms the resolver already handles.
+    """
+    body = _rich_outer_body(req.name)
+    if body is None:
+        return [req]
+    condition = ""
+    parts = _split_top_level_keyword(body, "if")
+    if len(parts) == 2:
+        consequence = _rich_outer_body(parts[0])
+        if consequence is None:
+            return [req]
+        body, condition = consequence, f" if {parts[1]}"
+    operands = _split_top_level_keyword(body, "and")
+    if not operands:
+        return [req]
+    names = [operand if not condition and _rich_outer_body(operand) is not None
+             else f"({operand}{condition})" for operand in operands]
+    return [part for name in names for part in split_rich_and(Requirement(name, kind=req.kind))]
+
+
 def parse_simple_rich_if(req: Requirement) -> Optional[Tuple[Requirement, Requirement]]:
     """Return (consequence, condition) for `(A if B)` rich dependencies."""
     body = _rich_outer_body(req.name)
@@ -989,7 +1013,7 @@ def _resolve_pass(root_requests: Sequence[Tuple], packages: Sequence[Package],
         reqs = list(pkg.requires)
         if options.include_recommends:
             reqs.extend(pkg.recommends)
-        for req in reqs:
+        for req in (part for listed in reqs for part in split_rich_and(listed)):
             if should_ignore(req):
                 continue
             reason_override = None
