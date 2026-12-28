@@ -481,6 +481,8 @@ The Windows build host also needs `curl.exe` and 7-Zip (`7z.exe` on PATH or in `
 
 The release pipeline includes source checks, regression tests, PyInstaller packaging, staged verifier policy generation, release-manifest generation, checksum generation, and optional Authenticode signing. Review the build script and required environment variables before producing a public binary.
 
+To publish a release on GitHub, see [Making a self-signed release](VALIDATION.md#making-a-self-signed-release).
+
 ## Security reports
 
 See [SECURITY.md](SECURITY.md).

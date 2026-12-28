@@ -1,46 +1,56 @@
-name: self-signed release
+name: Publish release
 
+# One click: "Run workflow" on main publishes the version that core.py declares.
+# plan_release.py finds its test run, or says why it cannot be released.
 on:
-  # Explicit recovery invocation for the existing, fully tested release tag.
-  push:
-    branches: [release/self-signed-v1.4.1]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing release tag to build without moving it
-        required: true
-        default: v1.4.1
-      gate_run_id:
-        description: Completed windows-release workflow with every platform test gate passing
-        required: true
-        default: '39126431097'
 
 permissions:
   contents: read
 
 concurrency:
-  group: self-signed-${{ inputs.tag || 'v1.4.1' }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
-
-env:
-  RELEASE_TAG: ${{ inputs.tag || 'v1.4.1' }}
-  GATE_RUN_ID: ${{ inputs.gate_run_id || '39126431097' }}
+  group: publish-release
+  cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      commit: ${{ steps.plan.outputs.commit }}
+      gate_run_id: ${{ steps.plan.outputs.gate_run_id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Choose the version and wait for its tests
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 plan_release.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --ref "$GITHUB_REF"
+
   tooling:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - run: python3 -m pip install -r requirements.txt pytest==9.1.1
-      - run: python3 -m pytest -q tests/test_release_gate_checks.py tests/test_self_signed_release.py tests/test_release_assets.py tests/test_verifier_stage_snapshot.py tests/test_cached_verifier.py
+      - run: python3 -m pytest -q tests/test_release_gate_checks.py tests/test_plan_release.py tests/test_self_signed_release.py tests/test_release_assets.py tests/test_verifier_stage_snapshot.py tests/test_cached_verifier.py
 
   publish:
-    needs: tooling
+    needs: [plan, tooling]
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
       contents: write
       actions: read
+    env:
+      RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+      RELEASE_COMMIT: ${{ needs.plan.outputs.commit }}
+      GATE_RUN_ID: ${{ needs.plan.outputs.gate_run_id }}
     steps:
       - name: Preserve source bytes
         shell: powershell
@@ -50,10 +60,10 @@ jobs:
         with:
           path: automation
           persist-credentials: false
-      - name: Check out exact existing release tag
+      - name: Check out the exact release commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: ${{ env.RELEASE_COMMIT }}
           path: source
           fetch-depth: 0
           persist-credentials: false
@@ -62,14 +72,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'A stable existing tag is required.' }
+          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'A stable release tag is required.' }
           $commit = git -C source rev-parse HEAD
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve release source.' }
+          if ($LASTEXITCODE -ne 0 -or $commit -ne $env:RELEASE_COMMIT) { throw 'Checkout differs from the planned release commit.' }
+          # GitHub creates the tag together with the release. Until then only
+          # this checkout has it, so a failed build leaves no tag behind.
+          git -C source show-ref --verify --quiet "refs/tags/$($env:RELEASE_TAG)"
+          if ($LASTEXITCODE -ne 0) { git -C source tag $env:RELEASE_TAG $commit }
           $tagCommit = git -C source rev-parse "refs/tags/$($env:RELEASE_TAG)^{commit}"
           if ($LASTEXITCODE -ne 0 -or $tagCommit -ne $commit) { throw 'Tag and checkout differ.' }
-          "RELEASE_COMMIT=$commit" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
-          $version = $env:RELEASE_TAG.Substring(1)
-          if (-not (Test-Path "automation/RELEASE-$version.md")) { throw 'Publication notes are missing.' }
           $raw = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
           if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect existing releases.' }
           $releases = $raw | ConvertFrom-Json
@@ -135,7 +146,7 @@ jobs:
           $iso = Join-Path $env:RUNNER_TEMP 'feathered-self-signed-smoke.iso'
           .\source\create_smoke_iso.ps1 -SourceDirectory $fixture -OutputPath $iso
           "FEATHERED_SMOKE_ISO=$iso" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Build exact tagged application with versioned release tooling and Windows gates
+      - name: Build exact release application with versioned release tooling and Windows gates
         shell: pwsh
         timeout-minutes: 30
         working-directory: source
@@ -145,12 +156,12 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $false
           $log = Join-Path $env:RUNNER_TEMP 'feathered-self-signed-build.log'
           # cmd.exe hides the Windows PowerShell child from pwsh's normal
-          # PSModulePath compatibility handling. Give the tagged builder's
+          # PSModulePath compatibility handling. Give the builder's
           # powershell.exe scripts their own Windows PowerShell modules.
           $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules;${env:ProgramFiles}\WindowsPowerShell\Modules"
           & powershell.exe -NoLogo -NoProfile -NonInteractive -Command 'Import-Module Microsoft.PowerShell.Utility -ErrorAction Stop; Get-Command Get-FileHash -ErrorAction Stop | Select-Object Name,Source,Version'
           if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell hashing module is unavailable.' }
-          # Keep the tagged application tree intact. Versioned automation fixes
+          # Keep the application tree intact. Versioned automation fixes
           # the spec-relative asset paths and extracts the pinned verifier.
           # cmd.exe receives CRLF lines without altering tracked source bytes.
           $buildTools = Join-Path $env:RUNNER_TEMP 'feathered-build-tools'
@@ -196,7 +207,7 @@ jobs:
             Remove-Item -LiteralPath "Cert:\LocalMachine\Root\$env:FEATHERED_SIGN_CERT_SHA1" -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath "Cert:\CurrentUser\TrustedPublisher\$env:FEATHERED_SIGN_CERT_SHA1" -Force -ErrorAction SilentlyContinue
           }
-      - name: Package exact tagged source and explicitly self-signed downloads
+      - name: Package exact release source and explicitly self-signed downloads
         shell: powershell
         working-directory: source
         run: |
@@ -225,5 +236,5 @@ jobs:
         run: |
           $version = $env:RELEASE_TAG.Substring(1)
           $assets = @(Get-ChildItem source/build/github-release -File | ForEach-Object { $_.FullName })
-          gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --verify-tag --title "Feathered $version" --notes-file "automation/RELEASE-$version.md"
+          gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:RELEASE_COMMIT --title "Feathered $version" --notes-file "automation/RELEASE-$version.md"
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed.' }
