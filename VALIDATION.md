@@ -73,11 +73,22 @@ rejects dirty/untracked source, stale integrity metadata and existing output.
 Signing material is removed before packaging/publication. Branch builds do not
 publish releases, and a failed mandatory job prevents publication.
 
-An explicitly requested self-signed release uses `self-signed-release.yml`.
-It checks out the existing source tag separately from the publication tooling,
-verifies all eight platform test jobs against that exact source SHA, then uses
-the versioned automation builder with the tagged pinned wheel lock, complete
-Windows regression corpus and real ISO mount gate. The automation commit is
+### Making a self-signed release
+
+1. Merge to `main`: a higher `FEATHERED_VERSION` in `core.py`, the changelog and
+   `RELEASE-X.Y.Z.md`.
+2. On GitHub, open **Actions**, **Publish release**, and click **Run workflow**.
+
+There is nothing to fill in. `plan_release.py` takes the version from `core.py`,
+waits for the tests of that commit on `main` if they are still running, and stops
+with the reason when the tests failed, the release notes are missing or the
+version is already released. GitHub creates the tag together with the finished
+release, so a failed build leaves nothing to clean up: fix it and click again.
+
+The workflow is `self-signed-release.yml`. It checks out the release commit
+separately from the publication tooling, verifies all eight platform test jobs
+against that exact source SHA, then uses the versioned automation builder with
+the pinned wheel lock, complete Windows regression corpus and real ISO mount gate. The automation commit is
 recorded separately from the application source commit. It fixes build-only
 asset paths and extracts the authenticated GnuPG verifier with curl and 7-Zip.
 Verifier acquisition/execution and rejection of corrupted input run before
@@ -93,9 +104,7 @@ are covered by the distribution manifest and archive checksums.
 
 `prepare_release_assets.py --source-root PATH --tag vX.Y.Z --self-signed` is
 required to package this variant; the default signed path rejects self-signed
-metadata. The `release/self-signed-v1.4.1` branch invokes recovery publication for
-the already tested `v1.4.1` tag; manual invocations select a tag and completed gate
-run. Neither invocation moves a release tag or overwrites an existing release.
+metadata. The workflow never moves an existing tag or overwrites a release.
 
 ## Native RPM module coverage
 
